@@ -19,10 +19,23 @@ const COMPONENT_COUNT: usize = 3;
 ///
 /// Grids are `(down_dip, along_strike)` for `slip`/`rise`/`trup`/`stress_drop_bars` and the
 /// row order the `.stoch` format itself uses. `rise` is stored but not read by the
-/// simulation.
+/// simulation. `rupture_velocity`, when given, replaces the event's taper for this segment.
 #[pyclass(frozen, name = "FaultSegment")]
 pub struct PyFaultSegment {
     inner: Segment,
+}
+
+/// An `hf_simulation.RuptureVelocity`, read by attribute so the dataclass crosses as it is.
+#[derive(FromPyObject)]
+struct PyRuptureVelocity {
+    #[pyo3(attribute)]
+    fraction: f32,
+    #[pyo3(attribute)]
+    shallow: f32,
+    #[pyo3(attribute)]
+    deep: f32,
+    #[pyo3(attribute)]
+    sigma: f32,
 }
 
 #[pymethods]
@@ -31,7 +44,8 @@ impl PyFaultSegment {
     #[pyo3(signature = (*, longitude_deg, latitude_deg, strike_deg, dip_deg, rake_deg,
                         top_depth_km, subfault_length_km, subfault_width_km,
                         hypocentre_along_strike_km, hypocentre_down_dip_km,
-                        slip, rise_time_s, rupture_time_s, stress_drop_bars))]
+                        slip, rise_time_s, rupture_time_s, stress_drop_bars,
+                        rupture_velocity=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         longitude_deg: f32,
@@ -48,6 +62,7 @@ impl PyFaultSegment {
         rise_time_s: PyReadonlyArray2<f32>,
         rupture_time_s: PyReadonlyArray2<f32>,
         stress_drop_bars: PyReadonlyArray2<f32>,
+        rupture_velocity: Option<PyRuptureVelocity>,
     ) -> PyResult<Self> {
         // A non-finite origin or orientation reaches the geodesic and radiation-pattern
         // terms and comes back as a NaN record rather than an error.
@@ -165,6 +180,12 @@ impl PyFaultSegment {
                 .top_depth_km(top_depth_km)
                 .hypocentre_along_strike_km(hypocentre_along_strike_km)
                 .hypocentre_down_dip_km(hypocentre_down_dip_km)
+                .maybe_rupture_velocity(rupture_velocity.map(|taper| RuptureVelocity {
+                    frac: taper.fraction,
+                    shallow: taper.shallow,
+                    deep: taper.deep,
+                    rv_sig1: taper.sigma,
+                }))
                 .subfaults(subfaults)
                 .build(),
         })

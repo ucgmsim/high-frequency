@@ -316,7 +316,8 @@ pub struct Simulator {
     strengths: Vec<SegmentStrengths>,
     /// The working model, with the air layer inserted and the `f32` input fields widened.
     vmod: VelocityModel,
-    rupture: RuptureVelocityTaper,
+    /// One per segment: its own taper if it carries one, otherwise the event's.
+    rupture: Vec<RuptureVelocityTaper>,
     path_duration: PathDuration,
     /// One per segment, in `slip.segments` order. Station-independent: the angles are the
     /// fault's own orientation plus a corner-frequency coefficient.
@@ -406,11 +407,18 @@ impl Simulator {
         let vmod_in = insert_air_layer(vmod_in);
 
         // Resolved here rather than at parse time: the deep transition depths depend on
-        // the deepest hypocentre, which is only known once the slip model is read.
-        let rupture = config
-            .source
-            .rupture_velocity
-            .resolve(slip_model.max_hypocentre_depth_km);
+        // the deepest hypocentre, which is only known once the slip model is read. That
+        // depth is the whole slip model's, so a segment's own taper moves with it too.
+        let rupture = slip_model
+            .segments
+            .iter()
+            .map(|segment| {
+                segment
+                    .rupture_velocity
+                    .unwrap_or(config.source.rupture_velocity)
+                    .resolve(slip_model.max_hypocentre_depth_km)
+            })
+            .collect();
 
         // ------------------------------------------------ source normalisation ---
         let (
@@ -458,7 +466,6 @@ impl Simulator {
             window_end_fraction,
             corner_const: czero,
             calpha,
-            rupture_velocity_sigma: config.source.rupture_velocity.rv_sig1,
             avg_subfault_km,
             conical_sample_count,
             site_table_len: fn_hz.len(),
@@ -516,13 +523,14 @@ impl Simulator {
         );
 
         // ------------------------------------------------- the single station ---
-        for (index, (((seg, angles), weights), strengths)) in self
+        for (index, ((((seg, angles), weights), strengths), rupture)) in self
             .slip
             .segments
             .iter()
             .zip(&self.angles)
             .zip(&self.weights)
             .zip(&self.strengths)
+            .zip(&self.rupture)
             .enumerate()
         {
             let geom = subfault_geometry(
@@ -546,7 +554,7 @@ impl Simulator {
                 },
             );
 
-            let windows = self.time_window_pass(seg, &geom, angles, strengths);
+            let windows = self.time_window_pass(seg, &geom, angles, strengths, rupture);
             let (segment_clipping, segment_census) = subfault_pass(
                 &rng,
                 &mut plans,
@@ -559,10 +567,10 @@ impl Simulator {
                     angles,
                     weights,
                     strengths,
+                    rupture,
                 },
                 RunContext {
                     vmod: &self.vmod,
-                    rupture: &self.rupture,
                     run: &self.run,
                     rayset: &self.rayset,
                     deviates: &deviates,
@@ -605,9 +613,6 @@ struct RunScalars {
     /// `c₀` — the numerator of the corner-frequency coefficient.
     corner_const: f32,
     calpha: f32,
-    /// Rupture-velocity randomisation sigma. Zero disables the perturbation *and* its
-    /// deviate consumption.
-    rupture_velocity_sigma: f32,
     /// Average subfault dimension, km.
     avg_subfault_km: f32,
     /// Sample count for the conical radiation average, and therefore a draw count.
@@ -717,10 +722,10 @@ impl Simulator {
         geom: &SubfaultGeometry,
         angles: &SegmentAngles,
         strengths: &[SourceStrength],
+        rupture: &RuptureVelocityTaper,
     ) -> WindowPass {
         let Self {
             vmod,
-            rupture,
             path_duration,
             run,
             ..
@@ -798,13 +803,14 @@ struct SegmentPass<'a> {
     weights: &'a [MomentWeight],
     /// This segment's source strengths, indexed the same way.
     strengths: &'a [SourceStrength],
+    /// This segment's rupture-velocity taper.
+    rupture: &'a RuptureVelocityTaper,
 }
 
 /// Everything the subfault pass reads that does not vary within a station.
 #[derive(Clone, Copy)]
 struct RunContext<'a> {
     vmod: &'a VelocityModel,
-    rupture: &'a RuptureVelocityTaper,
     run: &'a RunScalars,
     /// Which ray paths to sum over — the one thing the pass reads from the caller's config.
     rayset: &'a [RayType],
@@ -897,9 +903,9 @@ impl SubfaultSource {
         let layer = source_layer_for(ctx.vmod, geometry.depth_km);
         let shear_velocity_km_s = ctx.vmod[layer].vsh_km_s as f32;
 
-        let base = ctx.rupture.factor(geometry.depth_km);
-        let rupture_fraction = if ctx.run.rupture_velocity_sigma > 0.0 {
-            (base * (rng.normal() * ctx.run.rupture_velocity_sigma).exp())
+        let base = segment.rupture.factor(geometry.depth_km);
+        let rupture_fraction = if segment.rupture.rv_sig1 > 0.0 {
+            (base * (rng.normal() * segment.rupture.rv_sig1).exp())
                 .min(RUPTURE_VELOCITY_FRACTION_MAX)
         } else {
             base
@@ -1860,7 +1866,6 @@ mod tests {
             window_end_fraction: 0.05,
             corner_const: 0.0,
             calpha: 0.0,
-            rupture_velocity_sigma: 0.0,
             avg_subfault_km: 1.0,
             conical_sample_count: 0,
             site_table_len: 0,
@@ -1890,15 +1895,6 @@ mod tests {
         };
 
         let vmod: VelocityModel = Vec::new();
-        let rupture = RuptureVelocityTaper {
-            frac: 0.8,
-            shallow_factor: 1.0,
-            deep_factor: 1.0,
-            shallow_top_km: 0.0,
-            shallow_base_km: 0.0,
-            deep_top_km: 0.0,
-            deep_base_km: 0.0,
-        };
         let deviates = Deviates {
             radv_uniform_a: Vec::new(),
             radv_uniform_b: Vec::new(),
@@ -1907,7 +1903,6 @@ mod tests {
         let rayset = [RayType(0)];
         let ctx = RunContext {
             vmod: &vmod,
-            rupture: &rupture,
             run: &run,
             rayset: &rayset,
             deviates: &deviates,

@@ -138,6 +138,9 @@ impl PathDurationModel {
 /// three reduction factors are, and the caller's values are typically locally calibrated rather
 /// than the published ones. See the Python dataclass for what the defaults are and how they
 /// differ from Graves & Pitarka.
+///
+/// [`SourceParameters::rupture_velocity`] is the event's; a [`crate::input::Segment`] can
+/// carry its own, which replaces it for that segment's subfaults.
 #[derive(Clone, Copy, Debug)]
 pub struct RuptureVelocity {
     /// Base rupture speed as a fraction of the local shear-wave velocity.
@@ -175,6 +178,9 @@ pub struct RuptureVelocityTaper {
     pub shallow_factor: f32,
     /// Multiplier applied at and below [`RuptureVelocityTaper::deep_base_km`].
     pub deep_factor: f32,
+    /// [`RuptureVelocity::rv_sig1`]. Zero disables the perturbation *and* its deviate
+    /// consumption.
+    pub rv_sig1: f32,
     pub shallow_top_km: f32,
     pub shallow_base_km: f32,
     pub deep_top_km: f32,
@@ -200,6 +206,7 @@ impl RuptureVelocity {
             frac: self.frac,
             shallow_factor: self.shallow,
             deep_factor: self.deep,
+            rv_sig1: self.rv_sig1,
             shallow_top_km: SHALLOW_ZONE_TOP_KM,
             shallow_base_km: SHALLOW_ZONE_BASE_KM,
             deep_top_km,
@@ -224,6 +231,7 @@ impl RuptureVelocityTaper {
             shallow_base_km,
             deep_top_km,
             deep_base_km,
+            ..
         } = *self;
         let shallow = if depth_km >= shallow_base_km {
             frac
