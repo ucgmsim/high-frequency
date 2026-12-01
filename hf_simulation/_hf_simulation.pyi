@@ -11,6 +11,8 @@ test already keeps honest.
 
 import numpy as np
 
+from hf_simulation import RuptureVelocity
+
 type FloatArray1D = np.ndarray[tuple[int], np.dtype[np.float32]]
 type FloatArray2D = np.ndarray[tuple[int, int], np.dtype[np.float32]]
 type FloatArray3D = np.ndarray[tuple[int, int, int], np.dtype[np.float32]]
@@ -22,7 +24,9 @@ class FaultSegment:
 
     ``slip`` must be non-negative and finite, ``rupture_time_s`` finite and
     ``stress_drop_bars`` positive and finite everywhere. ``rise_time_s`` is stored
-    but not read by the simulation: it does not shape the source.
+    but not read by the simulation: it does not shape the source. ``rupture_velocity``,
+    when given, replaces the event's ``SourceParameters.rupture_velocity`` for this
+    segment's subfaults.
     """
 
     def __init__(
@@ -42,6 +46,7 @@ class FaultSegment:
         rise_time_s: FloatArray2D,
         rupture_time_s: FloatArray2D,
         stress_drop_bars: FloatArray2D,
+        rupture_velocity: RuptureVelocity | None = None,
     ) -> None: ...
 
 class SlipModel:

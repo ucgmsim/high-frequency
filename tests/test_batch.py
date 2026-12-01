@@ -20,8 +20,10 @@ from hf_simulation import (
     HfConfig,
     PathParameters,
     RecordParameters,
+    RuptureVelocity,
     Simulator,
     SlipModel,
+    SourceParameters,
     VelocityModel1D,
     station_seeds,
 )
@@ -44,6 +46,7 @@ def fault_segment(
     stress_drop_bars: np.ndarray | None = None,
     dip_deg: float = 70.0,
     top_depth_km: float = 0.0,
+    rupture_velocity: RuptureVelocity | None = None,
 ) -> FaultSegment:
     """A 4-by-3 subfault segment with uniform slip.
 
@@ -55,6 +58,8 @@ def fault_segment(
         Dip of the segment. Defaults to 70 degrees.
     top_depth_km : float, optional
         Depth of the segment's top edge. Defaults to 0 km.
+    rupture_velocity : RuptureVelocity, optional
+        The segment's own rupture-velocity taper. Defaults to the event's.
 
     Returns
     -------
@@ -80,6 +85,7 @@ def fault_segment(
             if stress_drop_bars is None
             else stress_drop_bars
         ),
+        rupture_velocity=rupture_velocity,
     )
 
 
@@ -119,6 +125,7 @@ def simulate(
     slip_model: SlipModel,
     velocity_model: VelocityModel1D,
     indices: Iterable[int],
+    source: SourceParameters | None = None,
 ) -> np.ndarray:
     """Simulate the stations named by ``indices``, in that order.
 
@@ -130,6 +137,8 @@ def simulate(
         The velocity structure.
     indices : Sequence of int
         Which of :data:`STATION_NAMES` to run, in the order to run them.
+    source : SourceParameters, optional
+        The event's source parameters. Defaults to the dataclass defaults.
 
     Returns
     -------
@@ -139,7 +148,10 @@ def simulate(
     simulator = Simulator(
         slip_model,
         velocity_model,
-        HfConfig(record=RecordParameters(duration_s=RECORD_DURATION_S)),
+        HfConfig(
+            record=RecordParameters(duration_s=RECORD_DURATION_S),
+            source=source or SourceParameters(),
+        ),
     )
     return simulator.run_stations(
         latitude_deg=STATION_LATITUDE[list(indices)],
@@ -335,6 +347,66 @@ def test_stress_drop_is_per_subfault(velocity_model: VelocityModel1D) -> None:
     )
 
 
+# An interface source's taper: no shallow or deep slowing, so the subfaults above 5 km run
+# at 0.75 of the shear velocity rather than the crustal default's 0.8 x 0.6.
+INTERFACE_TAPER = RuptureVelocity(fraction=0.75, shallow=1.0, deep=1.0)
+
+
+@pytest.mark.parametrize("taper", [RuptureVelocity(), INTERFACE_TAPER])
+def test_a_segment_taper_equal_to_the_event_one_changes_nothing(
+    velocity_model: VelocityModel1D, taper: RuptureVelocity
+) -> None:
+    """A segment carrying the event's taper gives exactly the event's record."""
+    reference = simulate(
+        SlipModel([fault_segment()]),
+        velocity_model,
+        range(4),
+        SourceParameters(rupture_velocity=taper),
+    )
+    assert_not_silent(reference)
+    overridden = simulate(
+        SlipModel([fault_segment(rupture_velocity=taper)]), velocity_model, range(4)
+    )
+    np.testing.assert_array_equal(overridden, reference)
+
+
+def test_each_segment_keeps_its_own_taper(velocity_model: VelocityModel1D) -> None:
+    """Two segments' tapers each act on their own segment and nothing else.
+
+    A record is the sum of the segments' contributions, each drawn from its own streams, so
+    if a taper reaches only its own segment then swapping the two tapers between segments
+    balances: ``W(a, b) + W(b, a) == W(a, a) + W(b, b)``, up to the rounding of the sum.
+    """
+
+    def run(first: RuptureVelocity, second: RuptureVelocity) -> np.ndarray:
+        return simulate(
+            SlipModel(
+                [
+                    fault_segment(rupture_velocity=first),
+                    fault_segment(top_depth_km=2.0, rupture_velocity=second),
+                ]
+            ),
+            velocity_model,
+            range(4),
+        ).astype(np.float64)
+
+    crustal = RuptureVelocity()
+    mixed = run(crustal, INTERFACE_TAPER)
+    assert_not_silent(mixed)
+    all_crustal, all_interface = (
+        run(crustal, crustal),
+        run(INTERFACE_TAPER, INTERFACE_TAPER),
+    )
+    assert not np.array_equal(mixed, all_crustal)
+    assert not np.array_equal(mixed, all_interface)
+    np.testing.assert_allclose(
+        mixed + run(INTERFACE_TAPER, crustal),
+        all_crustal + all_interface,
+        rtol=0,
+        atol=1e-5 * np.abs(mixed).max(),
+    )
+
+
 @pytest.mark.parametrize("dip_deg", [0.0, 0.005])
 def test_a_subfault_in_the_air_layer_is_placed_in_the_first_real_layer(
     velocity_model: VelocityModel1D, dip_deg: float
@@ -421,7 +493,10 @@ def test_a_bad_slip_or_rupture_time_cell_is_rejected(
             subfault_width_km=1.5,
             hypocentre_along_strike_km=0.0,
             hypocentre_down_dip_km=1.5,
-            **grids,
+            slip=grids["slip"],
+            rise_time_s=grids["rise_time_s"],
+            rupture_time_s=grids["rupture_time_s"],
+            stress_drop_bars=grids["stress_drop_bars"],
         )
 
 

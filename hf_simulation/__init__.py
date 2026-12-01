@@ -235,6 +235,8 @@ else:
         it. The four grids ``slip``, ``rise_time_s``, ``rupture_time_s`` and
         ``stress_drop_bars`` must be 2-D ``float32`` arrays; anything else is rejected
         with a message naming the argument rather than pyo3's anonymous ``TypeError``.
+        An optional ``rupture_velocity`` (a :class:`RuptureVelocity`) replaces the event's
+        ``SourceParameters.rupture_velocity`` for this segment's subfaults.
         """
 
         _extension = _RustFaultSegment
@@ -379,6 +381,10 @@ class RuptureVelocity:
     as a "shallow weak zone" above 5 km; the 2015 paper added an analogous deep one. The
     transition depths are not settable -- they track the deepest hypocentre -- but these
     three multipliers are.
+
+    :class:`SourceParameters` holds the event's taper. A :class:`FaultSegment` given its
+    own ``rupture_velocity`` uses that one instead, so a joint rupture of sources with
+    different tapers keeps each one's.
     """
 
     fraction: float = 0.8

@@ -6,6 +6,7 @@
 //! derivations that belong next to the physics consuming them: Moho truncation and the air
 //! layer.
 
+use crate::config::RuptureVelocity;
 use crate::state::VelocityModelInput;
 
 /// One fault segment from the `.stoch` file.
@@ -41,6 +42,9 @@ pub struct Segment {
     /// `0.5 * along_strike_count * subfault_length_km`. Not read from the file;
     /// derived here because every consumer wants it.
     pub along_strike_offset_km: f32,
+    /// This segment's rupture-velocity taper, replacing the event's
+    /// [`crate::config::SourceParameters::rupture_velocity`] when set.
+    pub rupture_velocity: Option<RuptureVelocity>,
     /// The subfault grid, strike index fastest. One record per down-dip row, which is
     /// the order the file stores it in and the order every accumulation over it runs.
     ///
@@ -95,6 +99,7 @@ impl Segment {
         top_depth_km: f32,
         hypocentre_along_strike_km: f32,
         hypocentre_down_dip_km: f32,
+        rupture_velocity: Option<RuptureVelocity>,
         subfaults: Vec<Subfault>,
     ) -> Self {
         assert_eq!(
@@ -117,6 +122,7 @@ impl Segment {
             hypocentre_along_strike_km,
             hypocentre_down_dip_km,
             along_strike_offset_km: 0.5 * along_strike_count as f32 * subfault_length_km,
+            rupture_velocity,
             subfaults,
         }
     }
@@ -363,6 +369,7 @@ mod tests {
             hypocentre_along_strike_km: 0.0,
             hypocentre_down_dip_km: 0.0,
             along_strike_offset_km: 0.0,
+            rupture_velocity: None,
             subfaults: vec![Subfault::default(); 6],
         };
         assert_eq!(
