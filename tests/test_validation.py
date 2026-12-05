@@ -15,8 +15,10 @@ from hf_simulation import (
     FaultSegment,
     HfConfig,
     RecordParameters,
+    RuptureVelocity,
     Simulator,
     SlipModel,
+    SourceParameters,
     VelocityModel1D,
     station_seeds,
 )
@@ -290,3 +292,99 @@ def test_a_non_positive_subfault_size_names_the_argument(
     arguments[name] = value
     with pytest.raises(ValueError, match=f"^{name} must be positive"):
         FaultSegment(**arguments)
+
+
+TAPER_FIELDS = ("fraction", "shallow", "deep", "sigma")
+POSITIVE_TAPER_FIELDS = ("fraction", "shallow", "deep")
+
+
+def build_simulator(source: SourceParameters) -> Simulator:
+    """Build a simulator over the valid fixtures with the given source."""
+    config = HfConfig(record=RecordParameters(duration_s=40.0, dt=0.01), source=source)
+    return Simulator(
+        SlipModel([FaultSegment(**segment_arguments())]),
+        VelocityModel1D(**velocity_arguments()),
+        config,
+    )
+
+
+@pytest.mark.parametrize("value", [np.nan, np.inf, -np.inf])
+@pytest.mark.parametrize(
+    "name", ["corner_frequency_constant", "corner_frequency_alpha"]
+)
+def test_a_non_finite_corner_frequency_coefficient_names_the_argument(
+    name: str, value: float
+) -> None:
+    """A NaN coefficient would otherwise give an all-zero record."""
+    with pytest.raises(ValueError, match=f"^{name} must be finite"):
+        build_simulator(SourceParameters(**{name: value}))
+
+
+@pytest.mark.parametrize("value", [0.0, -2.0])
+def test_a_non_positive_corner_frequency_constant_is_rejected(value: float) -> None:
+    """A zero c0 gives a zero corner frequency and an infinite window."""
+    with pytest.raises(ValueError, match="^corner_frequency_constant must be positive"):
+        build_simulator(SourceParameters(corner_frequency_constant=value))
+
+
+@pytest.mark.parametrize("value", [np.nan, np.inf, -np.inf])
+@pytest.mark.parametrize("field", TAPER_FIELDS)
+def test_a_non_finite_event_taper_names_the_field(field: str, value: float) -> None:
+    source = SourceParameters(rupture_velocity=RuptureVelocity(**{field: value}))
+    with pytest.raises(ValueError, match=f"^rupture_velocity_{field} must be finite"):
+        build_simulator(source)
+
+
+@pytest.mark.parametrize("value", [0.0, -0.8])
+@pytest.mark.parametrize("field", POSITIVE_TAPER_FIELDS)
+def test_a_non_positive_event_taper_names_the_field(field: str, value: float) -> None:
+    source = SourceParameters(rupture_velocity=RuptureVelocity(**{field: value}))
+    with pytest.raises(ValueError, match=f"^rupture_velocity_{field} must be positive"):
+        build_simulator(source)
+
+
+def test_a_negative_event_taper_sigma_is_rejected() -> None:
+    source = SourceParameters(rupture_velocity=RuptureVelocity(sigma=-0.1))
+    with pytest.raises(
+        ValueError, match="^rupture_velocity_sigma must be non-negative"
+    ):
+        build_simulator(source)
+
+
+@pytest.mark.parametrize("value", [np.nan, np.inf, -np.inf])
+@pytest.mark.parametrize("field", TAPER_FIELDS)
+def test_a_non_finite_segment_taper_names_the_field(field: str, value: float) -> None:
+    arguments = segment_arguments()
+    arguments["rupture_velocity"] = RuptureVelocity(**{field: value})
+    with pytest.raises(
+        ValueError, match=re.escape(f"rupture_velocity.{field} must be finite")
+    ):
+        FaultSegment(**arguments)
+
+
+@pytest.mark.parametrize("value", [0.0, -0.8])
+@pytest.mark.parametrize("field", POSITIVE_TAPER_FIELDS)
+def test_a_non_positive_segment_taper_names_the_field(field: str, value: float) -> None:
+    arguments = segment_arguments()
+    arguments["rupture_velocity"] = RuptureVelocity(**{field: value})
+    with pytest.raises(
+        ValueError, match=re.escape(f"rupture_velocity.{field} must be positive")
+    ):
+        FaultSegment(**arguments)
+
+
+def test_a_negative_segment_taper_sigma_is_rejected() -> None:
+    arguments = segment_arguments()
+    arguments["rupture_velocity"] = RuptureVelocity(sigma=-0.1)
+    with pytest.raises(
+        ValueError, match=re.escape("rupture_velocity.sigma must be non-negative")
+    ):
+        FaultSegment(**arguments)
+
+
+def test_a_zero_taper_sigma_is_accepted() -> None:
+    """Zero scatter switches the perturbation off; it is a valid choice."""
+    arguments = segment_arguments()
+    arguments["rupture_velocity"] = RuptureVelocity(sigma=0.0)
+    FaultSegment(**arguments)
+    build_simulator(SourceParameters(rupture_velocity=RuptureVelocity(sigma=0.0)))

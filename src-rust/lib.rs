@@ -38,6 +38,45 @@ struct PyRuptureVelocity {
     sigma: f32,
 }
 
+/// Reject a rupture-velocity taper that would put a NaN or a zero into the corner
+/// frequency, naming each field as `{prefix}{field}`.
+///
+/// `fraction`, `shallow` and `deep` multiply the eq. 13 corner frequency, so a zero gives an
+/// infinite eq. 17 window and a NaN an all-zero record. A NaN `sigma` would silently switch
+/// the perturbation off.
+fn check_taper(prefix: &str, taper: &RuptureVelocity) -> PyResult<()> {
+    for (field, value) in [
+        ("fraction", taper.frac),
+        ("shallow", taper.shallow),
+        ("deep", taper.deep),
+        ("sigma", taper.rv_sig1),
+    ] {
+        if !value.is_finite() {
+            return Err(PyValueError::new_err(format!(
+                "{prefix}{field} must be finite; got {value}"
+            )));
+        }
+    }
+    for (field, value) in [
+        ("fraction", taper.frac),
+        ("shallow", taper.shallow),
+        ("deep", taper.deep),
+    ] {
+        if value <= 0.0 {
+            return Err(PyValueError::new_err(format!(
+                "{prefix}{field} must be positive; got {value}"
+            )));
+        }
+    }
+    if taper.rv_sig1 < 0.0 {
+        return Err(PyValueError::new_err(format!(
+            "{prefix}sigma must be non-negative; got {}",
+            taper.rv_sig1
+        )));
+    }
+    Ok(())
+}
+
 #[pymethods]
 impl PyFaultSegment {
     #[new]
@@ -100,6 +139,15 @@ impl PyFaultSegment {
                     "{name} must be positive; got {value}"
                 )));
             }
+        }
+        let rupture_velocity = rupture_velocity.map(|taper| RuptureVelocity {
+            frac: taper.fraction,
+            shallow: taper.shallow,
+            deep: taper.deep,
+            rv_sig1: taper.sigma,
+        });
+        if let Some(taper) = &rupture_velocity {
+            check_taper("rupture_velocity.", taper)?;
         }
         let (slip, rise, rupture, stress) = (
             slip.as_array(),
@@ -180,12 +228,7 @@ impl PyFaultSegment {
                 .top_depth_km(top_depth_km)
                 .hypocentre_along_strike_km(hypocentre_along_strike_km)
                 .hypocentre_down_dip_km(hypocentre_down_dip_km)
-                .maybe_rupture_velocity(rupture_velocity.map(|taper| RuptureVelocity {
-                    frac: taper.fraction,
-                    shallow: taper.shallow,
-                    deep: taper.deep,
-                    rv_sig1: taper.sigma,
-                }))
+                .maybe_rupture_velocity(rupture_velocity)
                 .subfaults(subfaults)
                 .build(),
         })
@@ -311,19 +354,37 @@ impl PySourceParameters {
         rupture_velocity_shallow: f32,
         rupture_velocity_deep: f32,
         rupture_velocity_sigma: f32,
-    ) -> Self {
-        Self {
+    ) -> PyResult<Self> {
+        // c0 multiplies the corner frequency like the taper does; c_alpha only adjusts it.
+        for (name, value) in [
+            ("corner_frequency_constant", corner_frequency_constant),
+            ("corner_frequency_alpha", corner_frequency_alpha),
+        ] {
+            if !value.is_finite() {
+                return Err(PyValueError::new_err(format!(
+                    "{name} must be finite; got {value}"
+                )));
+            }
+        }
+        if corner_frequency_constant <= 0.0 {
+            return Err(PyValueError::new_err(format!(
+                "corner_frequency_constant must be positive; got {corner_frequency_constant}"
+            )));
+        }
+        let rupture_velocity = RuptureVelocity {
+            frac: rupture_velocity_fraction,
+            shallow: rupture_velocity_shallow,
+            deep: rupture_velocity_deep,
+            rv_sig1: rupture_velocity_sigma,
+        };
+        check_taper("rupture_velocity_", &rupture_velocity)?;
+        Ok(Self {
             inner: SourceParameters {
                 czero: corner_frequency_constant,
                 calpha: corner_frequency_alpha,
-                rupture_velocity: RuptureVelocity {
-                    frac: rupture_velocity_fraction,
-                    shallow: rupture_velocity_shallow,
-                    deep: rupture_velocity_deep,
-                    rv_sig1: rupture_velocity_sigma,
-                },
+                rupture_velocity,
             },
-        }
+        })
     }
 }
 
