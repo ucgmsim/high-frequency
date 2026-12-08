@@ -317,7 +317,8 @@ def test_a_non_finite_corner_frequency_coefficient_names_the_argument(
 ) -> None:
     """A NaN coefficient would otherwise give an all-zero record."""
     with pytest.raises(ValueError, match=f"^{name} must be finite"):
-        build_simulator(SourceParameters(**{name: value}))
+        # Ty cannot see that neither of the accessed attributes require a RuptureVelocity
+        build_simulator(SourceParameters(**{name: value}))  # ty: ignore[invalid-argument-type]
 
 
 @pytest.mark.parametrize("value", [0.0, -2.0])
