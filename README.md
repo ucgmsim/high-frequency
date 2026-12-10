@@ -109,11 +109,11 @@ default runs without a warning.
 | `RuptureVelocity.shallow` | 0.6 | **Local production value.** Graves and Pitarka (2010) give 70% (0.7) for the shallow weak zone; 0.6 is the locally calibrated value production uses. |
 | `RuptureVelocity.deep` | 0.6 | **Production value, not the published one.** Graves and Pitarka (2015) give a 30% reduction (0.7). |
 | `RuptureVelocity.sigma` | 0.1 | The production value. This repository does not record a published source. |
-| `SourceParameters.corner_frequency_constant` | 2.0 | Published: Graves and Pitarka (2015). The 2010 paper used 2.1. |
-| `SourceParameters.corner_frequency_alpha` | 0.1 | The production value. This repository does not record a published source. |
+| `SourceParameters.corner_frequency_constant` | 2.0 | Published: Graves and Pitarka (2015). The 2010 paper used 2.1, and so did the one production realisation whose settings this repository records (`crates/hb_high/benches/alpine.rs`). |
+| `SourceParameters.corner_frequency_alpha` | 0.1 | The production value: the realisation in `benches/alpine.rs` leaves it at the "use the default" sentinel, which stands for 0.1. This repository does not record a published source. |
 | `PathParameters.rayset` | `(Ray.DIRECT,)` | The direct ray only, as production runs. Not a regional choice. |
 | `PathParameters.path_duration_model` | `GRAVES_PITARKA_2010` | Published: Graves and Pitarka (2010) eq. 17, slope 0.063 s/km. Production does **not** use this default; it runs `BOORE_THOMPSON_2014`. `WESTERN_US` and `EASTERN_NORTH_AMERICA` have no published source (hand-adjusted slopes). |
-| `SiteParameters.fmax_hz` | 10.0 | This repository does not record a source. |
+| `SiteParameters.fmax_hz` | 10.0 | The value the production realisation in `benches/alpine.rs` used. This repository does not record a published source. |
 | `RecordParameters.dt` | 0.005 s | A numerical choice, not a physical one. |
 
 `PHYSICS.md` §9 lists where the method itself departs from the published papers to match
