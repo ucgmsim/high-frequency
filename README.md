@@ -77,11 +77,11 @@ the same cores oversubscribe them.
 
 ## Regional calibration
 
-Nothing in the package is tied to a region. Distance and azimuth are WGS84 geodesics
-computed from latitude and longitude, there is no map projection, and the package
-contains no velocity model: the caller supplies the 1-D model, κ and the Q exponent. The
-module docstring's example uses coordinates in Canterbury, New Zealand, only because the
-package was ported for a New Zealand simulation workflow; any latitude and longitude works.
+The package has no built-in region. Distance and azimuth are WGS84 geodesics computed
+from latitude and longitude, there is no map projection, and the package contains no
+velocity model: the caller supplies the 1-D model, κ and the Q exponent. The module
+docstring's example uses coordinates in Canterbury, New Zealand, but the location is only
+an example.
 
 What is New Zealand specific is some defaults, and some values the docstrings quote as
 "production". "Production" in this repository means the New Zealand runs of the original

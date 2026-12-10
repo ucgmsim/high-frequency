@@ -7,15 +7,15 @@ The interface is batched. Each station carries its own ``uint64`` seed, so stati
 independent and a batch can be reordered, sliced or resumed without changing any
 waveform.
 
-Nothing in the package is tied to a region: distance and azimuth are WGS84 geodesics,
-and the caller supplies the velocity model, kappa and the Q exponent. Some defaults are
+The package has no built-in region: distance and azimuth are WGS84 geodesics, and the
+caller supplies the velocity model, kappa and the Q exponent. Some defaults are
 the values of New Zealand production runs, not published ones; the "Regional
 calibration" section of the README lists them and the inputs to set for a new region.
 
 Examples
 --------
 The source and station below are in Canterbury, New Zealand. The location is only an
-example, not a limit of the package: any latitude and longitude works.
+example, not a limit of the package.
 
 >>> import numpy as np
 >>> from hf_simulation import FaultSegment, HfConfig, SlipModel, VelocityModel1D
@@ -590,11 +590,11 @@ class Simulator:
             Per-station seeds, one per station. See :func:`station_seeds`.
         kappa_s : npt.NDArray[np.float32]
             Near-surface attenuation, seconds, one per station. Anderson and Hough
-            (1984). Production uses 0.045, a New Zealand value; use a regional or
-            site-specific one elsewhere.
+            (1984). Production uses 0.045; use a regional or site-specific value
+            elsewhere.
         q_frequency_exponent : npt.NDArray[np.float32]
-            The x in Q(f) = Q0 * f^x, one per station. Production uses 0.6, a New
-            Zealand value; use a regional one elsewhere.
+            The x in Q(f) = Q0 * f^x, one per station. Production uses 0.6; use a
+            regional value elsewhere.
 
         Returns
         -------

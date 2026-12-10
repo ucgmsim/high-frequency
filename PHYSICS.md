@@ -167,10 +167,10 @@ decays as a clean exponential in `f` there, parameterised by a single number `κ
 P(f) = exp(−π κ f)
 ```
 
-κ is an input, one per station. Production uses `κ = 0.045 s`, a New Zealand value; see
-"Regional calibration" in the README. In `stoc.rs` the κ term is folded into the same `exp` as
-the path attenuation — one transcendental instead of two, which is an arithmetic identity, not
-an approximation.
+κ is an input, one per station. Production uses `κ = 0.045 s`; see "Regional calibration"
+in the README before using that value elsewhere. In `stoc.rs` the κ term is folded into the
+same `exp` as the path attenuation — one transcendental instead of two, which is an
+arithmetic identity, not an approximation.
 
 **The `κ ≤ 0` branch is a different filter.** When κ is non-positive the code instead applies
 `1/(1 + f/f_max)`, a single-pole high-cut. That is *not* Boore (1983) eq. 4, which is an
