@@ -167,9 +167,10 @@ decays as a clean exponential in `f` there, parameterised by a single number `κ
 P(f) = exp(−π κ f)
 ```
 
-Production uses `κ = 0.045 s`. In `stoc.rs` the κ term is folded into the same `exp` as the path
-attenuation — one transcendental instead of two, which is an arithmetic identity, not an
-approximation.
+κ is an input, one per station. Production uses `κ = 0.045 s`, a New Zealand value; see
+"Regional calibration" in the README. In `stoc.rs` the κ term is folded into the same `exp` as
+the path attenuation — one transcendental instead of two, which is an arithmetic identity, not
+an approximation.
 
 **The `κ ≤ 0` branch is a different filter.** When κ is non-positive the code instead applies
 `1/(1 + f/f_max)`, a single-pole high-cut. That is *not* Boore (1983) eq. 4, which is an
@@ -352,7 +353,7 @@ Code identifier to symbol.
 | `qbar`                           | `q̄`          | travel-time weighted `Σt/q`          | s     |
 | `q_exponent`                     | `x`          | exponent in `Q(f) = Q₀f^x`           | —     |
 | `attenuation_s`, `attenuation_p` | `Q_s`, `Q_p` | per-layer quality factors            | —     |
-| `kappa_s`                        | `κ`          | near-surface decay (= 0.045)         | s     |
+| `kappa_s`                        | `κ`          | near-surface decay (input)           | s     |
 | `f_max_hz`                       | `f_max`      | high-cut corner                      | Hz    |
 | `p_traversals`, `s_traversals`   | —            | per-layer path multipliers           | —     |
 

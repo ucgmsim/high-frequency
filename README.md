@@ -75,6 +75,50 @@ The GIL is released for the whole batch, so it parallelises under a dask thread
 pool. There is deliberately no internal thread pool: two schedulers competing for
 the same cores oversubscribe them.
 
+## Regional calibration
+
+Nothing in the package is tied to a region. Distance and azimuth are WGS84 geodesics
+computed from latitude and longitude, there is no map projection, and the package
+contains no velocity model: the caller supplies the 1-D model, κ and the Q exponent. The
+module docstring's example uses coordinates in Canterbury, New Zealand, only because the
+package was ported for a New Zealand simulation workflow; any latitude and longitude works.
+
+What is New Zealand specific is some defaults, and some values the docstrings quote as
+"production". "Production" in this repository means the New Zealand runs of the original
+Fortran that this port reproduces (see [Status](#status)). A production value is the
+value those runs used, not a recommendation for another region.
+
+### Inputs to set for a new region
+
+| Input | Where | Default | What to do |
+|---|---|---|---|
+| 1-D velocity model: layer thickness, Vp, Vs, density, Qp, Qs | `VelocityModel1D` | none, required | Use a crustal model for the region. Qp and Qs are each layer's Q₀ in `Q(f) = Q₀ f^x`. |
+| κ (near-surface attenuation), s | `Simulator.run_stations(kappa_s=...)` | none, required, one per station | Production uses 0.045 s. Use a regional or site-specific κ. |
+| Q frequency exponent `x` | `Simulator.run_stations(q_frequency_exponent=...)` | none, required, one per station | Production uses 0.6. Use a regional value. |
+| Rupture-velocity taper multipliers | `RuptureVelocity.shallow`, `RuptureVelocity.deep` | 0.6 and 0.6 | Not the published values (see below), so set them explicitly. The published values are 0.7 and 0.7. |
+| Path-duration model | `PathParameters.path_duration_model` | `GRAVES_PITARKA_2010` | Choose a model for the tectonic setting. Production runs `BOORE_THOMPSON_2014` (active crustal regions); `BOORE_THOMPSON_2015` is for stable continental regions. |
+
+The package does not check whether a value suits the region, so a value left at its
+default runs without a warning.
+
+### Where each default comes from
+
+| Parameter | Default | Source |
+|---|---|---|
+| `RuptureVelocity.fraction` | 0.8 | Published: Graves and Pitarka (2010), rupture speed 80% of the local shear-wave velocity. |
+| `RuptureVelocity.shallow` | 0.6 | **Local production value.** Graves and Pitarka (2010) give 70% (0.7) for the shallow weak zone; 0.6 is the locally calibrated value production uses. |
+| `RuptureVelocity.deep` | 0.6 | **Production value, not the published one.** Graves and Pitarka (2015) give a 30% reduction (0.7). |
+| `RuptureVelocity.sigma` | 0.1 | The production value. This repository does not record a published source. |
+| `SourceParameters.corner_frequency_constant` | 2.0 | Published: Graves and Pitarka (2015). The 2010 paper used 2.1. |
+| `SourceParameters.corner_frequency_alpha` | 0.1 | The production value. This repository does not record a published source. |
+| `PathParameters.rayset` | `(Ray.DIRECT,)` | The direct ray only, as production runs. Not a regional choice. |
+| `PathParameters.path_duration_model` | `GRAVES_PITARKA_2010` | Published: Graves and Pitarka (2010) eq. 17, slope 0.063 s/km. Production does **not** use this default; it runs `BOORE_THOMPSON_2014`. `WESTERN_US` and `EASTERN_NORTH_AMERICA` have no published source (hand-adjusted slopes). |
+| `SiteParameters.fmax_hz` | 10.0 | This repository does not record a source. |
+| `RecordParameters.dt` | 0.005 s | A numerical choice, not a physical one. |
+
+`PHYSICS.md` §9 lists where the method itself departs from the published papers to match
+production. None of those departures is regional.
+
 ## Tests
 
 ```
