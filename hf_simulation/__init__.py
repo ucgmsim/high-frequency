@@ -7,8 +7,16 @@ The interface is batched. Each station carries its own ``uint64`` seed, so stati
 independent and a batch can be reordered, sliced or resumed without changing any
 waveform.
 
+The package has no built-in region: distance and azimuth are WGS84 geodesics, and the
+caller supplies the velocity model, kappa and the Q exponent. Some defaults are
+the values of New Zealand production runs, not published ones; the "Regional
+calibration" section of the README lists them and the inputs to set for a new region.
+
 Examples
 --------
+The source and station below are in Canterbury, New Zealand. The location is only an
+example, not a limit of the package.
+
 >>> import numpy as np
 >>> from hf_simulation import FaultSegment, HfConfig, SlipModel, VelocityModel1D
 >>> from hf_simulation import RecordParameters, Simulator, station_seeds
@@ -396,12 +404,14 @@ class RuptureVelocity:
     """Multiplier at the shallow end of the taper.
 
     **Not the published value.** Graves and Pitarka (2010) give 70% for the shallow weak
-    zone; 0.6 is the locally calibrated value used in production.
+    zone; 0.6 is the locally calibrated value used in production. Set it explicitly for
+    another region.
     """
     deep: float = 0.6
     """Multiplier at the deep end of the taper.
 
-    **Not the published value** either: Graves and Pitarka (2015) give a 30% reduction.
+    **Not the published value** either: Graves and Pitarka (2015) give a 30% reduction,
+    a multiplier of 0.7. 0.6 is the production value. Set it explicitly for another region.
     """
     sigma: float = 0.1
     """Log-normal scatter on the factor. Live in production, unlike the two multipliers."""
@@ -440,7 +450,12 @@ class PathParameters:
     rayset: tuple[Ray, ...] = (Ray.DIRECT,)
     """Ray paths to sum over."""
     path_duration_model: PathDurationModel = PathDurationModel.GRAVES_PITARKA_2010
-    """How record duration grows with distance."""
+    """How record duration grows with distance.
+
+    The default is the published Graves and Pitarka (2010) model. Production does not use
+    the default: it runs ``BOORE_THOMPSON_2014``, for active crustal regions. Choose the
+    model for the region's tectonic setting.
+    """
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -575,9 +590,11 @@ class Simulator:
             Per-station seeds, one per station. See :func:`station_seeds`.
         kappa_s : npt.NDArray[np.float32]
             Near-surface attenuation, seconds, one per station. Anderson and Hough
-            (1984); production uses 0.045.
+            (1984). Production uses 0.045; use a regional or site-specific value
+            elsewhere.
         q_frequency_exponent : npt.NDArray[np.float32]
-            The x in Q(f) = Q0 * f^x, one per station. Production uses 0.6.
+            The x in Q(f) = Q0 * f^x, one per station. Production uses 0.6; use a
+            regional value elsewhere.
 
         Returns
         -------
