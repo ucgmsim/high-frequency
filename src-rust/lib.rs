@@ -308,6 +308,39 @@ impl PyVelocityModel {
                  quality_factor_s)"
             )));
         }
+        // Nothing downstream checks the layer values: a NaN, zero or negative one comes
+        // back as a NaN or silently changed record, or a panic. Zero thickness stays
+        // allowed, since the half-space row is conventionally given as 0.
+        let widen = |values: &[f32]| values.iter().map(|&v| f64::from(v)).collect::<Vec<_>>();
+        for (name, values, positive) in [
+            ("thickness_km", widen(thickness), false),
+            ("vp_km_s", vp.to_vec(), true),
+            ("vsh_km_s", vsh.to_vec(), true),
+            ("density_g_cm3", density.to_vec(), true),
+            ("quality_factor_p", widen(qp), true),
+            ("quality_factor_s", widen(qs), true),
+        ] {
+            if let Some(bad) = values.iter().find(|value| !value.is_finite()) {
+                return Err(PyValueError::new_err(format!(
+                    "{name} must be finite everywhere; got {bad}"
+                )));
+            }
+            if positive {
+                if let Some(bad) = values.iter().find(|value| **value <= 0.0) {
+                    return Err(PyValueError::new_err(format!(
+                        "{name} must be positive everywhere; got {bad}"
+                    )));
+                }
+            } else if let Some(bad) = values.iter().find(|value| **value < 0.0) {
+                return Err(PyValueError::new_err(format!(
+                    "{name} must be non-negative everywhere; got {bad}"
+                )));
+            }
+        }
+        // `vsh >= NaN` is never true, so a NaN would silently switch Moho truncation off.
+        if vs_moho_km_s.is_nan() {
+            return Err(PyValueError::new_err("vs_moho_km_s must not be NaN"));
+        }
 
         let layers: Vec<InputLayer> = (0..lengths[0])
             .map(|i| InputLayer {

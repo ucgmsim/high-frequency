@@ -389,3 +389,57 @@ def test_a_zero_taper_sigma_is_accepted() -> None:
     arguments["rupture_velocity"] = RuptureVelocity(sigma=0.0)
     FaultSegment(**arguments)
     build_simulator(SourceParameters(rupture_velocity=RuptureVelocity(sigma=0.0)))
+
+
+POSITIVE_LAYERS = (
+    "vp_km_s",
+    "vsh_km_s",
+    "density_g_cm3",
+    "quality_factor_p",
+    "quality_factor_s",
+)
+
+
+def with_first_layer(name: str, value: float) -> dict:
+    """Valid velocity-model arguments with the first layer of `name` set to `value`."""
+    arguments = velocity_arguments()
+    layer = arguments[name].copy()
+    layer[0] = value
+    arguments[name] = layer
+    return arguments
+
+
+@pytest.mark.parametrize("value", [np.nan, np.inf, -np.inf])
+@pytest.mark.parametrize("name", ("thickness_km",) + POSITIVE_LAYERS)
+def test_a_non_finite_layer_value_names_the_argument(name: str, value: float) -> None:
+    """A non-finite layer value would otherwise give a NaN or silently changed record."""
+    with pytest.raises(ValueError, match=f"^{name} must be finite"):
+        VelocityModel1D(**with_first_layer(name, value))
+
+
+@pytest.mark.parametrize("value", [0.0, -1.5])
+@pytest.mark.parametrize("name", POSITIVE_LAYERS)
+def test_a_non_positive_layer_value_names_the_argument(name: str, value: float) -> None:
+    """A zero or negative velocity, density or Q gives a NaN record or a panic."""
+    with pytest.raises(ValueError, match=f"^{name} must be positive"):
+        VelocityModel1D(**with_first_layer(name, value))
+
+
+def test_a_negative_layer_thickness_is_rejected() -> None:
+    with pytest.raises(ValueError, match="^thickness_km must be non-negative"):
+        VelocityModel1D(**with_first_layer("thickness_km", -1.0))
+
+
+def test_a_zero_layer_thickness_is_accepted() -> None:
+    """The half-space row is conventionally given zero thickness."""
+    arguments = velocity_arguments()
+    arguments["thickness_km"] = np.array([1.0, 0.0, 0.0], np.float32)
+    VelocityModel1D(**arguments)
+
+
+def test_a_nan_moho_velocity_is_rejected() -> None:
+    """A NaN would silently switch Moho truncation off."""
+    arguments = velocity_arguments()
+    arguments["vs_moho_km_s"] = float("nan")
+    with pytest.raises(ValueError, match="^vs_moho_km_s must not be NaN"):
+        VelocityModel1D(**arguments)
