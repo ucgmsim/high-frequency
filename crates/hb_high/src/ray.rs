@@ -193,14 +193,16 @@ fn trim_traversal(state: &mut RayState, layer: usize, segment: usize, fraction: 
 /// single-precision constant of the original code.
 const SIN_INCIDENCE_CLAMP: f64 = 0.999999f32 as f64;
 
-/// How far inside the branch cut [`stationary_ray_parameter`] starts its search.
+/// Scale of how far inside the branch cut [`stationary_ray_parameter`] starts its search:
+/// the search starts at `1/v_max - 10 * BRANCH_CUT_CLEARANCE`.
 ///
 /// The ray parameter must sit strictly below `1/v_max`, because [`vertical_slowness`] is
 /// singular on the cut.
 ///
-/// One value suffices for every physical velocity. `(1/v - eps) * v` fails to fall below 1
-/// only when `eps * v` is under half an ulp of 1.0, which at this magnitude needs `v < 1e-7`
-/// km/s — a fastest-traversed-layer velocity of a tenth of a millimetre per second.
+/// One value suffices for every physical velocity. `(1/v - 10·eps) * v` fails to fall below
+/// 1 only when `10·eps * v` is under half an ulp of 1.0, which at this magnitude needs
+/// `v < 1e-7` km/s — a fastest-traversed-layer velocity of a tenth of a millimetre per
+/// second.
 const BRANCH_CUT_CLEARANCE: f64 = 1.0e-10;
 
 /// One layer as the Cagniard integrals see it: the medium, and how many times the ray
@@ -354,8 +356,9 @@ pub fn cagniard_time_derivative(
 /// `(p0, t0)`.
 ///
 /// The strategy is to start just inside the nearest branch cut (`1/v_max` over
-/// the layers the ray actually traverses) and, if `dtau/dp` is negative there,
-/// bisect down towards zero until `|dtau/dp| <= 0.01` or 40 iterations.
+/// the layers the ray actually traverses, less `10 * BRANCH_CUT_CLEARANCE`) and,
+/// if `dtau/dp` is negative there, bisect down towards zero until
+/// `|dtau/dp| <= 0.01` or 40 iterations.
 pub fn stationary_ray_parameter(
     state: &RayState,
     vmod: &VelocityModel,
