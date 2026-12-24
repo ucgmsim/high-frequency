@@ -4,7 +4,7 @@ use hb_high::config::{
     HfConfig, PathDurationModel, PathParameters, RayType, RecordParameters, RuptureVelocity,
     SiteParameters, SourceParameters,
 };
-use hb_high::input::{Segment, Slip, Station, StochModel, Subfault, build_velocity_model};
+use hb_high::input::{Moment, Segment, Station, StochModel, Subfault, build_velocity_model};
 use hb_high::sim::Simulator;
 use hb_high::state::{InputLayer, VelocityModelInput};
 use numpy::ndarray::{Array3, s};
@@ -17,7 +17,7 @@ const COMPONENT_COUNT: usize = 3;
 
 /// One fault segment: geometry plus the four subfault grids.
 ///
-/// Grids are `(down_dip, along_strike)` for `slip`/`rise`/`trup`/`stress_drop_bars` and the
+/// Grids are `(down_dip, along_strike)` for `moment_n_m`/`rise`/`trup`/`stress_drop_bars` and the
 /// row order the `.stoch` format itself uses. `rise` is stored but not read by the
 /// simulation. `rupture_velocity`, when given, replaces the event's taper for this segment.
 #[pyclass(frozen, name = "FaultSegment")]
@@ -83,7 +83,7 @@ impl PyFaultSegment {
     #[pyo3(signature = (*, longitude_deg, latitude_deg, strike_deg, dip_deg, rake_deg,
                         top_depth_km, subfault_length_km, subfault_width_km,
                         hypocentre_along_strike_km, hypocentre_down_dip_km,
-                        slip, rise_time_s, rupture_time_s, stress_drop_bars,
+                        moment_n_m, rise_time_s, rupture_time_s, stress_drop_bars,
                         rupture_velocity=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -97,7 +97,7 @@ impl PyFaultSegment {
         subfault_width_km: f32,
         hypocentre_along_strike_km: f32,
         hypocentre_down_dip_km: f32,
-        slip: PyReadonlyArray2<f32>,
+        moment_n_m: PyReadonlyArray2<f32>,
         rise_time_s: PyReadonlyArray2<f32>,
         rupture_time_s: PyReadonlyArray2<f32>,
         stress_drop_bars: PyReadonlyArray2<f32>,
@@ -149,19 +149,22 @@ impl PyFaultSegment {
         if let Some(taper) = &rupture_velocity {
             check_taper("rupture_velocity.", taper)?;
         }
-        let (slip, rise, rupture, stress) = (
-            slip.as_array(),
+        let (moment, rise, rupture, stress) = (
+            moment_n_m.as_array(),
             rise_time_s.as_array(),
             rupture_time_s.as_array(),
             stress_drop_bars.as_array(),
         );
         // Keyword-only above, so the twelve scalars cannot be transposed positionally. The
         // grids still can be, which is what this checks.
-        if slip.dim() != rise.dim() || slip.dim() != rupture.dim() || slip.dim() != stress.dim() {
+        if moment.dim() != rise.dim()
+            || moment.dim() != rupture.dim()
+            || moment.dim() != stress.dim()
+        {
             return Err(PyValueError::new_err(format!(
-                "slip {:?}, rise_time_s {:?}, rupture_time_s {:?} and stress_drop_bars {:?} \
+                "moment_n_m {:?}, rise_time_s {:?}, rupture_time_s {:?} and stress_drop_bars {:?} \
                  must have the same shape -- they describe the same subfaults",
-                slip.dim(),
+                moment.dim(),
                 rise.dim(),
                 rupture.dim(),
                 stress.dim()
@@ -177,14 +180,14 @@ impl PyFaultSegment {
                 "stress_drop_bars must be positive and finite everywhere; got {bad}"
             )));
         }
-        // Slip feeds the segment's total moment, so one NaN or infinity poisons every
-        // subfault's strength; a negative slip silently changes the record.
-        if let Some(bad) = slip
+        // The moments sum to the total, so one NaN or infinity poisons every subfault's
+        // strength; a negative one silently changes the record.
+        if let Some(bad) = moment
             .iter()
             .find(|value| !(value.is_finite() && **value >= 0.0))
         {
             return Err(PyValueError::new_err(format!(
-                "slip must be non-negative and finite everywhere; got {bad}"
+                "moment_n_m must be non-negative and finite everywhere; got {bad}"
             )));
         }
         // Rupture time is truncated to a sample index, which saturates a NaN to zero and
@@ -194,7 +197,7 @@ impl PyFaultSegment {
                 "rupture_time_s must be finite everywhere; got {bad}"
             )));
         }
-        let (down_dip_count, along_strike_count) = slip.dim();
+        let (down_dip_count, along_strike_count) = moment.dim();
         if down_dip_count == 0 || along_strike_count == 0 {
             return Err(PyValueError::new_err(
                 "a segment needs at least one subfault; got an empty grid",
@@ -206,7 +209,7 @@ impl PyFaultSegment {
         let subfaults = (0..down_dip_count)
             .flat_map(|j| {
                 (0..along_strike_count).map(move |i| Subfault {
-                    slip: Slip(slip[[j, i]]),
+                    moment: Moment(moment[[j, i]]),
                     rise_time_s: rise[[j, i]],
                     rupture_time_s: rupture[[j, i]],
                     stress_drop_bars: stress[[j, i]],

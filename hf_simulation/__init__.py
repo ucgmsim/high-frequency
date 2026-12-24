@@ -25,7 +25,7 @@ example, not a limit of the package.
 ...     strike_deg=220.0, dip_deg=70.0, rake_deg=160.0,
 ...     top_depth_km=0.0, subfault_length_km=1.5, subfault_width_km=1.5,
 ...     hypocentre_along_strike_km=0.0, hypocentre_down_dip_km=1.5,
-...     slip=np.full((3, 4), 50.0, np.float32),
+...     moment_n_m=np.full((3, 4), 3e16, np.float32),
 ...     rise_time_s=np.full((3, 4), 0.5, np.float32),
 ...     rupture_time_s=np.zeros((3, 4), np.float32),
 ...     stress_drop_bars=np.full((3, 4), 50.0, np.float32),
@@ -220,7 +220,12 @@ class _ValidatedConstructor(type):
         return issubclass(subclass, cls._extension)
 
 
-_FAULT_SEGMENT_GRIDS = ("slip", "rise_time_s", "rupture_time_s", "stress_drop_bars")
+_FAULT_SEGMENT_GRIDS = (
+    "moment_n_m",
+    "rise_time_s",
+    "rupture_time_s",
+    "stress_drop_bars",
+)
 _VELOCITY_MODEL_DTYPES: dict[str, type[np.generic]] = {
     "thickness_km": np.float32,
     "vp_km_s": np.float64,
@@ -240,8 +245,8 @@ else:
         """One fault segment: geometry plus the four subfault grids.
 
         Takes the same keyword arguments as the extension class and returns an object of
-        it. The four grids ``slip``, ``rise_time_s``, ``rupture_time_s`` and
-        ``stress_drop_bars`` must be 2-D ``float32`` arrays; anything else is rejected
+        it. The four grids ``moment_n_m``, ``rise_time_s``, ``rupture_time_s``
+        and ``stress_drop_bars`` must be 2-D ``float32`` arrays; anything else is rejected
         with a message naming the argument rather than pyo3's anonymous ``TypeError``.
         An optional ``rupture_velocity`` (a :class:`RuptureVelocity`) replaces the event's
         ``SourceParameters.rupture_velocity`` for this segment's subfaults.
@@ -565,7 +570,7 @@ class Simulator:
         ------
         ValueError
             If the slip model's segments disagree on subfault size, or no subfault
-            carries enough relative moment to radiate (for example, all-zero slip).
+            carries enough relative moment to radiate (for example, all-zero moment).
         """
         self._inner = _RustSimulator(config._to_rust(), slip_model, velocity_model)
 

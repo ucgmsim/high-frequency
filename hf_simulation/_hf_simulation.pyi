@@ -22,7 +22,8 @@ type SeedArray = np.ndarray[tuple[int], np.dtype[np.uint64]]
 class FaultSegment:
     """One fault segment: geometry plus the four subfault grids.
 
-    ``slip`` must be non-negative and finite, ``rupture_time_s`` finite and
+    ``moment_n_m``, each subfault's seismic moment in N m from the rigidity its rupture was
+    generated with, must be non-negative and finite, ``rupture_time_s`` finite and
     ``stress_drop_bars`` positive and finite everywhere. ``rise_time_s`` is stored
     but not read by the simulation: it does not shape the source. ``rupture_velocity``,
     when given, replaces the event's ``SourceParameters.rupture_velocity`` for this
@@ -42,7 +43,7 @@ class FaultSegment:
         subfault_width_km: float,
         hypocentre_along_strike_km: float,
         hypocentre_down_dip_km: float,
-        slip: FloatArray2D,
+        moment_n_m: FloatArray2D,
         rise_time_s: FloatArray2D,
         rupture_time_s: FloatArray2D,
         stress_drop_bars: FloatArray2D,

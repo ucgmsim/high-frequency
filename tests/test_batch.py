@@ -48,7 +48,7 @@ def fault_segment(
     top_depth_km: float = 0.0,
     rupture_velocity: RuptureVelocity | None = None,
 ) -> FaultSegment:
-    """A 4-by-3 subfault segment with uniform slip.
+    """A 4-by-3 subfault segment with uniform moment.
 
     Parameters
     ----------
@@ -77,7 +77,7 @@ def fault_segment(
         subfault_width_km=1.5,
         hypocentre_along_strike_km=0.0,
         hypocentre_down_dip_km=1.5,
-        slip=np.full((3, 4), 50.0, np.float32),
+        moment_n_m=np.full((3, 4), 3e16, np.float32),
         rise_time_s=np.full((3, 4), 0.5, np.float32),
         rupture_time_s=np.zeros((3, 4), np.float32),
         stress_drop_bars=(
@@ -91,7 +91,7 @@ def fault_segment(
 
 @pytest.fixture(scope="module")
 def slip_model() -> SlipModel:
-    """A single-segment fault with uniform slip and stress parameter.
+    """A single-segment fault with uniform moment and stress parameter.
 
     Returns
     -------
@@ -451,7 +451,7 @@ def test_a_subfault_in_the_air_layer_is_placed_in_the_first_real_layer(
 def test_a_bad_stress_drop_grid_is_rejected(
     stress_drop_bars: np.ndarray, message: str
 ) -> None:
-    """The grid must match the slip grid, and be positive and finite throughout."""
+    """The grid must match the moment grid, and be positive and finite throughout."""
     with pytest.raises(ValueError, match=message):
         fault_segment(stress_drop_bars)
 
@@ -459,23 +459,23 @@ def test_a_bad_stress_drop_grid_is_rejected(
 @pytest.mark.parametrize(
     ("grid", "value", "message"),
     [
-        ("slip", np.nan, "slip must be non-negative and finite"),
-        ("slip", np.inf, "slip must be non-negative and finite"),
-        ("slip", -1.0, "slip must be non-negative and finite"),
+        ("moment_n_m", np.nan, "moment_n_m must be non-negative and finite"),
+        ("moment_n_m", np.inf, "moment_n_m must be non-negative and finite"),
+        ("moment_n_m", -1.0, "moment_n_m must be non-negative and finite"),
         ("rupture_time_s", np.nan, "rupture_time_s must be finite"),
         ("rupture_time_s", np.inf, "rupture_time_s must be finite"),
     ],
 )
-def test_a_bad_slip_or_rupture_time_cell_is_rejected(
+def test_a_bad_moment_or_rupture_time_cell_is_rejected(
     grid: str, value: float, message: str
 ) -> None:
-    """One non-finite (or, for slip, negative) cell is an error, not a silent record.
+    """One non-finite (or, for moment, negative) cell is an error, not a silent record.
 
-    A NaN slip poisons the total moment and so every subfault; a NaN rupture time
+    A NaN moment poisons the total moment and so every subfault; a NaN rupture time
     truncates to zero and silently moves its subfault to origin time.
     """
     grids = {
-        "slip": np.full((3, 4), 50.0, np.float32),
+        "moment_n_m": np.full((3, 4), 3e16, np.float32),
         "rise_time_s": np.full((3, 4), 0.5, np.float32),
         "rupture_time_s": np.zeros((3, 4), np.float32),
         "stress_drop_bars": np.full((3, 4), 50.0, np.float32),
@@ -493,20 +493,20 @@ def test_a_bad_slip_or_rupture_time_cell_is_rejected(
             subfault_width_km=1.5,
             hypocentre_along_strike_km=0.0,
             hypocentre_down_dip_km=1.5,
-            slip=grids["slip"],
+            moment_n_m=grids["moment_n_m"],
             rise_time_s=grids["rise_time_s"],
             rupture_time_s=grids["rupture_time_s"],
             stress_drop_bars=grids["stress_drop_bars"],
         )
 
 
-@pytest.mark.parametrize("slip_cm", [0.0, 1e-6])
+@pytest.mark.parametrize("moment_n_m", [0.0, 1e8])
 def test_a_slip_model_with_no_radiating_subfault_is_rejected(
-    velocity_model: VelocityModel1D, slip_cm: float
+    velocity_model: VelocityModel1D, moment_n_m: float
 ) -> None:
-    """Slip with no subfault above the moment threshold is an error, not a NaN record.
+    """A model with no subfault above the moment threshold is an error, not a NaN record.
 
-    All-zero slip makes the normalisation `0 / 0`; slip that is non-zero but tiny (here
+    All-zero moment makes the normalisation `0 / 0`; moment that is non-zero but tiny (here
     a relative moment of ~1e-5 per subfault) leaves the same empty set of subfaults.
     """
     segment = FaultSegment(
@@ -520,7 +520,7 @@ def test_a_slip_model_with_no_radiating_subfault_is_rejected(
         subfault_width_km=1.5,
         hypocentre_along_strike_km=0.0,
         hypocentre_down_dip_km=1.5,
-        slip=np.full((3, 4), slip_cm, np.float32),
+        moment_n_m=np.full((3, 4), moment_n_m, np.float32),
         rise_time_s=np.full((3, 4), 0.5, np.float32),
         rupture_time_s=np.zeros((3, 4), np.float32),
         stress_drop_bars=np.full((3, 4), 50.0, np.float32),

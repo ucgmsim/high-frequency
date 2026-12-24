@@ -22,7 +22,7 @@ use hb_high::config::{
 use hb_high::fft::{Complex32, Complex64};
 use hb_high::fft::{forward, inverse, remove_quadratic_trend};
 use hb_high::geom::{FaultPlane, GeoPoint, distance_azimuth, subfault_geometry};
-use hb_high::input::{Segment, Slip, Station, StochModel, Subfault, build_velocity_model};
+use hb_high::input::{Moment, Segment, Station, StochModel, Subfault, build_velocity_model};
 use hb_high::radiation::{RadiationAngles, radiation_pattern};
 use hb_high::ray::vertical_slowness;
 use hb_high::rng::{Draws, LegacyPcg};
@@ -892,7 +892,7 @@ proptest! {
 // Slip model reader
 // ---------------------------------------------------------------------------
 
-/// Render a `.stoch` file for the given segment shapes, with slip `1.0` everywhere.
+/// Render a `.stoch` file for the given segment shapes, with moment `1e15` everywhere.
 fn slip_model(segments: &[(usize, usize, f32, f32)]) -> StochModel {
     let built = segments
         .iter()
@@ -912,7 +912,7 @@ fn slip_model(segments: &[(usize, usize, f32, f32)]) -> StochModel {
                 .hypocentre_down_dip_km(2.0)
                 .subfaults(vec![
                     Subfault {
-                        slip: Slip(1.0),
+                        moment: Moment(1.0e15),
                         rise_time_s: 1.0,
                         rupture_time_s: 1.0,
                         stress_drop_bars: 50.0
@@ -952,12 +952,12 @@ proptest! {
             model.fault_area_km2
         );
 
-        // Every segment's grid is the shape it was given, and the slip survives.
+        // Every segment's grid is the shape it was given, and the moment survives.
         for (segment, &(along, down, _, _)) in model.segments.iter().zip(shapes.iter()) {
             prop_assert_eq!(segment.along_strike_count, along);
             prop_assert_eq!(segment.down_dip_count, down);
             for (i, j) in segment.depth_major() {
-                prop_assert_eq!(segment.at(i, j).slip, Slip(1.0));
+                prop_assert_eq!(segment.at(i, j).moment, Moment(1.0e15));
             }
         }
     }
@@ -1062,23 +1062,23 @@ fn run(seed: u64) -> hb_high::sim::Simulation {
         .run(station, seed)
 }
 
-/// Slip with no subfault above the moment threshold is an error, not a NaN record.
+/// A model with no subfault above the moment threshold is an error, not a NaN record.
 ///
-/// All-zero slip makes the normalisation `0 / 0`; non-zero but tiny slip leaves the same
+/// All-zero moment makes the normalisation `0 / 0`; non-zero but tiny moment leaves the same
 /// empty set of subfaults and used to panic in the FFT length ladder.
 #[test]
 fn a_slip_model_with_no_radiating_subfault_is_rejected() {
     use hb_high::sim::SimError;
     let vmod = velocity_model(20);
-    for slip_cm in [0.0f32, 1e-6] {
+    for moment_n_m in [0.0f32, 1e8] {
         let mut slip = slip_model(&[(4, 3, 1.5, 1.5)]);
         for subfault in slip.segments[0].depth_rows_mut().flatten() {
-            subfault.slip = Slip(slip_cm);
+            subfault.moment = Moment(moment_n_m);
         }
         let result = hb_high::sim::Simulator::new(&config(), &slip, &vmod);
         assert!(
             matches!(result, Err(SimError::NoRadiatingSubfault { .. })),
-            "slip {slip_cm} cm was accepted"
+            "moment {moment_n_m} N m was accepted"
         );
     }
 }

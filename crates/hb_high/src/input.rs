@@ -11,7 +11,7 @@ use crate::state::VelocityModelInput;
 
 /// One fault segment from the `.stoch` file.
 ///
-/// Slip, rise time and rupture time are stored as a subfault grid, along-strike by down-dip.
+/// Moment, rise time and rupture time are stored as a subfault grid, along-strike by down-dip.
 #[derive(Clone, Debug)]
 pub struct Segment {
     /// Longitude of the segment's along-strike reference point.
@@ -53,18 +53,21 @@ pub struct Segment {
     subfaults: Vec<Subfault>,
 }
 
-/// How far one subfault slipped, as the `.stoch` file gives it.
+/// One subfault's seismic moment, N·m.
+///
+/// The caller computes it, from the rigidity its rupture was generated with. It is not slip:
+/// this crate has only the 1-D velocity model, whose rigidity is generally not the rupture's.
 ///
 /// A newtype because the quantity derived from it — a subfault's share of the total moment,
 /// `sim::MomentWeight` — is also an `f32` and means something else entirely.
 #[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
-pub struct Slip(pub f32);
+pub struct Moment(pub f32);
 
-/// What the `.stoch` file says about one subfault.
+/// What the slip model says about one subfault.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Subfault {
-    /// Slip. Read from the file and never modified.
-    pub slip: Slip,
+    /// Seismic moment. Never modified.
+    pub moment: Moment,
     /// Rise time, s.
     pub rise_time_s: f32,
     /// Rupture time relative to origin, s.

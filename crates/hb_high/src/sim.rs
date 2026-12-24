@@ -122,9 +122,11 @@ const WINDOW_DURATION_FACTOR: f32 = 2.12;
 /// Bars·km³ to dyn·cm, the CGS moment unit Boore (1983) eq. 2 works in.
 const BARS_KM3_TO_DYN_CM: f32 = 1.0e+21;
 
-/// The subfault moments are relative, in units of `mu · area` with lengths in km; this brings
-/// their sum to dyn·cm.
+/// The subfault moments are summed in units of 1e20 dyn·cm (1e13 N·m), which keeps the sum and
+/// its square well inside `f32`; this brings the sum to dyn·cm.
 const RELATIVE_MOMENT_TO_DYN_CM: f32 = 1.0e+20;
+/// N·m, as [`crate::input::Moment`] holds it, to those units.
+const NEWTON_METRES_TO_RELATIVE_MOMENT: f32 = 1.0e-13;
 
 /// Nominal `Q₀` for the straight-ray approximation, which does not trace the medium and so
 /// cannot integrate the real per-layer attenuation.
@@ -283,8 +285,8 @@ pub enum SimError {
     /// No subfault's relative moment exceeds `SUBFAULT_WEIGHT_THRESHOLD`, so there is
     /// nothing to radiate and the normalisation would divide zero by zero.
     #[error(
-        "no subfault carries more than {threshold} relative moment (slip x rigidity x \
-         area), so there is nothing to radiate; check the slip is non-zero and in cm"
+        "no subfault carries more than {threshold} relative moment (units of 1e13 N m), \
+         so there is nothing to radiate; check the moment is non-zero and in N m"
     )]
     NoRadiatingSubfault {
         /// The relative-moment threshold every subfault fell at or below.
@@ -428,7 +430,7 @@ impl Simulator {
                 subfault_count,
             },
             weights,
-        ) = normalise_source(&slip_model, &vmod_in)?;
+        ) = normalise_source(&slip_model)?;
 
         // One `SourceStrength` per subfault, from its own stress parameter. Depth-major, which
         // is grid-index order, so each vector is indexed like `weights`.
@@ -1478,9 +1480,8 @@ struct SourceScale {
 /// subfaults is one.
 ///
 /// This is what a subfault's trace is weighted by when it is summed into the record. It is
-/// derived from [`crate::input::Slip`] but is not slip: the conversion multiplies by rigidity
-/// and area, then rescales the whole model. A distinct type stops a caller weighting by
-/// centimetres of slip.
+/// derived from [`crate::input::Moment`] but is not a moment: the whole model is rescaled. A
+/// distinct type stops a caller weighting by newton-metres.
 #[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
 pub struct MomentWeight(pub f32);
 
@@ -1536,7 +1537,7 @@ impl SourceStrength {
 /// One segment's source strengths, indexed by [`Segment::grid_index`].
 type SegmentStrengths = Vec<SourceStrength>;
 
-/// Convert slip to relative moment, then normalise to unit average weight.
+/// Total the subfault moments, then normalise them to unit average weight.
 ///
 /// The slip model is not modified: the weights come back in their own storage, parallel to
 /// the subfault grid.
@@ -1544,17 +1545,14 @@ type SegmentStrengths = Vec<SourceStrength>;
 /// Three passes over the subfault grid, in this order:
 ///
 /// 1. average subfault size
-/// 2. slip → moment via the rigidity, accumulating the moment sum
+/// 2. accumulate the moment sum
 /// 3. count the subfaults above [`SUBFAULT_WEIGHT_THRESHOLD`] and rescale so their mean
 ///    weight is 1
 ///
 /// Pass 3's count is the `N` of Graves & Pitarka (2010) eq. 12 that reaches `moment_scale`.
 ///
 /// Fails with [`SimError::NoRadiatingSubfault`] if that count is zero.
-fn normalise_source(
-    stoch: &StochModel,
-    vmod_in: &VelocityModelInput,
-) -> Result<(SourceScale, Vec<SegmentWeights>), SimError> {
+fn normalise_source(stoch: &StochModel) -> Result<(SourceScale, Vec<SegmentWeights>), SimError> {
     let segment_count = stoch.segments.len();
 
     // --- pass 1: average subfault size ----------------------------------------
@@ -1565,45 +1563,16 @@ fn normalise_source(
         .sum::<f32>()
         / segment_count as f32;
 
-    // --- pass 2: relative slip to relative moment -----------------------------
+    // --- pass 2: moment to relative moment ------------------------------------
     let mut relative_moment_sum = 0.0f32;
     let mut weights: Vec<SegmentWeights> = Vec::with_capacity(stoch.segments.len());
 
     for segment in &stoch.segments {
         let mut segment_weights: SegmentWeights = Vec::with_capacity(segment.subfault_total());
-        let row_depth_step_km = segment.subfault_width_km * segment.dip_deg.to_radians().sin();
-        let top_depth_km = segment.top_depth_km;
-        // The whole rigidity-area product is computed in f64 and narrows only at the end.
-        // Narrowing earlier shifts every subfault moment by an ulp or two.
-        let (length_km, width_km) = (
-            segment.subfault_length_km as f64,
-            segment.subfault_width_km as f64,
-        );
-
-        // Depth-major, which is storage order, so the sum accumulates without index
-        // arithmetic. Rigidity is per depth row, not per subfault, so the row is the unit.
-        for (row_index, row) in segment.depth_rows().enumerate() {
-            let row_depth_km = top_depth_km + (row_index as f32 + 0.5) * row_depth_step_km;
-            // A subfault below every layer is in the half-space, which is the bottom
-            // layer -- the same reading as `source_layer_for` and `ray::source_layer`. Like
-            // them it skips the air layer at index 0.
-            let layer = vmod_in
-                .iter()
-                .skip(1)
-                .position(|layer| row_depth_km <= layer.depth_km)
-                .map_or(vmod_in.len() - 1, |index| index + 1);
-            // Rigidity times area: `mu = rho * beta^2`, so slip times this is moment.
-            let rigidity_area = (vmod_in[layer].vsh_km_s
-                * vmod_in[layer].vsh_km_s
-                * vmod_in[layer].density_g_cm3
-                * length_km
-                * width_km) as f32;
-
-            for subfault in row {
-                let weight = MomentWeight(subfault.slip.0 * rigidity_area);
-                relative_moment_sum += weight.0;
-                segment_weights.push(weight);
-            }
+        for subfault in segment.depth_rows().flatten() {
+            let weight = MomentWeight(subfault.moment.0 * NEWTON_METRES_TO_RELATIVE_MOMENT);
+            relative_moment_sum += weight.0;
+            segment_weights.push(weight);
         }
         weights.push(segment_weights);
     }
