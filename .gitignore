@@ -1,28 +1,11 @@
-/target
-/reference/build
-/harness/out
-*.o
-*.mod
-/reference/hb_high_ref.f
-/reference/hb_high_subs.f
-/harness/out
-*.gcda
-*.gcno
-*.gcov
-
-# Reduced-n validation runs (bisection artifacts). The certified baselines are
-# the unsuffixed files and are written only with --baseline.
-harness/science_*_n*.csv
-
-# Python virtualenv for the extension build
 .venv/
-*.so
 *.egg-info/
-
-# Paper PDFs cited by the physics annotations: publisher-copyright material, kept
-# out of git.
-papers/*.pdf
 __pycache__/
-Todoist Export_*.csv
+dist/
+build/
 .coverage
 htmlcov/
+
+# Papers cited by the docs: publisher copyright, so kept out of git.
+papers/*.pdf
+Todoist Export_*.csv
