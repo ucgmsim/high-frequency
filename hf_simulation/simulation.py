@@ -5,6 +5,7 @@ import math
 from collections.abc import Sequence
 
 import numpy as np
+from scipy.fft import next_fast_len
 
 from hf_simulation._checks import checked
 from hf_simulation.duration import PathDuration
@@ -119,7 +120,7 @@ def simulate(
     # Room for windows that lead the origin time, and for the filters to ring.
     first = math.floor(start.min() / dt_s)
     last = min(n_record, math.ceil((start + 2.0 * length).max() / dt_s))
-    n = 2 ** math.ceil(math.log2(max(0, -first) + 1.1 * n_record))
+    n = next_fast_len(math.ceil(max(0, -first) + 1.1 * n_record), real=True)
     frequency = np.fft.rfftfreq(n, dt_s)
     coarse = np.geomspace(frequency[1], frequency[-1], 300)
     attenuated = np.pi * rays.t_star_s[:, None] * coarse ** (1.0 - station.q_exponent)
