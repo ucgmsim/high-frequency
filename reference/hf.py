@@ -210,7 +210,6 @@ def moment_tensor(strike: np.ndarray, dip: np.ndarray, rake: np.ndarray) -> np.n
 
 def shear_projection(azimuth: np.ndarray, takeoff: np.ndarray) -> np.ndarray:
     """Rows (SV, SH) that dot with a moment tensor to give the radiation coefficients."""
-    azimuth, takeoff = np.broadcast_arrays(azimuth, takeoff)
     ca, sa, ct, st = np.cos(azimuth), np.sin(azimuth), np.cos(takeoff), np.sin(takeoff)
     ray = np.stack([st * ca, st * sa, ct], -1)
     sv = np.stack([ct * ca, ct * sa, -st], -1)
@@ -252,8 +251,13 @@ def radiation(sources: Sources, azimuth: np.ndarray, takeoff: np.ndarray) -> np.
     low = np.cos(np.maximum(takeoff - VERTICAL_CONE, np.pi / 2))[:, None]
     high = np.cos(np.minimum(takeoff + VERTICAL_CONE, np.pi))[:, None]
     cone = np.arccos(low + (high - low) * middle)[:, :, None]
-    sv = shear_projection(2 * np.pi * middle, cone)[..., 0, :]
-    lobes = np.einsum("ntai,ni->nta", sv, moment_tensor(strike, dip, rake)[:, 0])
+    # SV = sin(2 takeoff) / 2 * upright(azimuth) + cos(2 takeoff) * oblique(azimuth)
+    compass = np.stack([np.cos(2 * np.pi * middle), np.sin(2 * np.pi * middle)])
+    tensor = moment_tensor(strike, dip, rake).reshape(-1, 3, 3)
+    upright = np.einsum("ia,nij,ja->na", compass, tensor[:, :2, :2], compass)
+    upright = (upright - tensor[:, 2, 2:])[:, None]
+    oblique = (tensor[:, 2, :2] @ compass)[:, None]
+    lobes = np.sin(2 * cone) / 2 * upright + np.cos(2 * cone) * oblique
     vertical = np.abs(lobes * np.sin(cone)).mean(axis=(1, 2)) / 2.0
     return np.column_stack([np.sqrt(square), vertical])
 
@@ -261,18 +265,16 @@ def radiation(sources: Sources, azimuth: np.ndarray, takeoff: np.ndarray) -> np.
 # --- Site -----------------------------------------------------------------------------
 
 
-def site_gain(
-    layers: Layers, source_layer: int, frequency_hz: np.ndarray
-) -> np.ndarray:
+def site_gain(layers: Layers, bottom: int, frequency_hz: np.ndarray) -> np.ndarray:
     """Quarter-wavelength amplification between a source's layer and the surface.
 
     Boore & Joyner (1997): the impedance contrast between the source and the average over
     the depth an S wave covers in a quarter period. The source's layer runs on for ever.
     """
     quarter = 0.25 / frequency_hz
-    speed = layers.vs_km_s[: source_layer + 1]
-    density = layers.density_g_cm3[: source_layer + 1]
-    time = np.append(layers.thickness_km[:source_layer] / speed[:-1], quarter.max())
+    speed = layers.vs_km_s[: bottom + 1]
+    density = layers.density_g_cm3[: bottom + 1]
+    time = np.append(layers.thickness_km[:bottom] / speed[:-1], quarter.max())
     knots = np.append(0.0, np.cumsum(time))
     mean_speed, mean_density = (
         np.interp(quarter, knots, np.append(0.0, np.cumsum(time * value))) / quarter
@@ -325,8 +327,7 @@ def modulated_noise(
     root is interpolated between them.
     """
     value, vector = np.linalg.eigh(covariance)
-    root = vector * np.sqrt(np.maximum(value, 0.0))[..., None, :]
-    root = root @ np.swapaxes(vector, -1, -2)
+    root = vector * np.sqrt(np.maximum(value, 0.0))[..., None, :] @ vector.mT
     n_node, n_component, k, _ = root.shape
     white = rng.standard_normal((n_node - 1, n_component, n_step, k))
     part = (np.arange(n_step) / n_step)[:, None]
@@ -370,8 +371,7 @@ def simulate(
     if start.min(initial=np.inf) >= duration_s:
         return np.zeros((3, n_record))
 
-    # The buffer starts early enough for windows that lead the origin time, and ends with
-    # room for the filters to ring without wrapping round into the record.
+    # Room for windows that lead the origin time, and for the filters to ring.
     first = math.floor(start.min() / dt_s)
     last = min(n_record, math.ceil((start + 2.0 * length).max() / dt_s))
     n_lead = max(0, -first)

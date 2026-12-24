@@ -1,7 +1,7 @@
 # Bringing the high-frequency code down
 
 `reference/hf.py` is the whole method in 400 lines of numpy. This plan makes it the package
-and deletes the port. It proposes shipping no Rust: see "Speed".
+and deletes the port. No Rust is left: see "Speed".
 
 ## Where we are
 
@@ -105,13 +105,12 @@ sum to the whole moment. G&P's `N` would suit a coherent sum. The document shoul
 Milliseconds of wall time per station at dt 0.01 s, on a 6-core i5-12400F, with BLAS held to
 one thread:
 
-| case | sources | Rust, 1 thread | numpy, 1 thread | Rust, 6 threads | numpy, 6 threads | numpy, 6 processes |
-|---|---|---|---|---|---|---|
-| Mw 5.0 | 9 | 1.8 | 6.0 | 0.38 | 2.75 | 1.13 |
-| Mw 6.5 | 126 | 44 | 30 | 7.9 | 7.8 | 7.6 |
-| two planes | 208 | 121 | 53 | 21 | 14 | |
-| Alpine | 2,827 | 3,580 | 408 | 633 | 131 | 130 |
-
+| case | sources | Rust, 1 thread | numpy, 1 thread | Rust, 6 threads | numpy, 6 threads |
+|---|---|---|---|---|---|
+| Mw 5.0 | 9 | 1.8 | 5.4 | 0.32 | 2.75 |
+| Mw 6.5 | 126 | 42 | 24 | 7.7 | 6.9 |
+| two planes | 208 | 116 | 44 | 21 | 11 |
+| Alpine | 2,827 | 3,400 | 230 | 630 | 67 |
 Rust does a transform per source and numpy does not, so large ruptures gain most and very
 small ones lose. For a Mw 5 event the loss is 2.4 ms a station on six threads, or 24 s over
 10,000 stations. Processes cut it to 0.8 ms.
@@ -122,15 +121,31 @@ table, which makes 92 core-ms a station. A plane of the same size and magnitude 
 slip, at a sample of those stations, takes 78 core-ms here in Rust and 43 in numpy. That job
 should take a little over half as long. Nothing has been timed on Cascade itself.
 
-**So no Rust, unless small events matter more than this suggests.** Without it there is no
-compiler, no wheels per platform and no second language to read. If it is ever wanted,
-`modulated_noise` is the kernel to write, stateless like those in `rupture_generator`.
+**CyberShake.** All 910 realisations in `cs_nshm_2022` (555 ruptures, 58.5 million station
+records at dt 0.01 s) were timed from their own stoch files, two random points of the domain
+each, with all six cores busy:
 
-For production:
+| | median | 90th percentile | largest |
+|---|---|---|---|
+| sources | 1,585 | 5,178 | 6,985 |
+| core-seconds a station | 0.17 | 0.64 | 0.95 |
+| core-hours a realisation | 3.0 | 15 | 24 |
 
-- `hf-sim` must hold BLAS to one thread per worker, or the workers compete for cores.
-- One Alpine station needs 0.6 GB at its peak, nearly all in `radiation`. With many workers,
-  that function should take the sources in batches. It is also over half of Alpine's time.
+That is 5,100 core-hours for the campaign. Rust took 5 to 18 times as long on 11 of the same
+realisations, with a median of 7.
+
+**A core here is about a Cascade core.** On 36 events of `cybershake_distributed_seismicity`,
+the Rust jobs' measured core-time was 1.04 times what Rust's speed here predicts. Those jobs
+took 58 core-hours, and numpy takes 14.5 here on the same inputs. The smallest events, with
+four sources, cost numpy up to four times more: 204 core-seconds against 53.
+
+numpy itself has not been run on Cascade. It leans on memory bandwidth more than Rust does:
+one station of a large rupture takes 0.15 s alone, and 0.25 core-seconds with all six cores
+busy. So time one job on a full node first.
+
+**So there is no Rust.** There is no compiler, no wheels per platform and no second language
+to read. `hf-sim` must hold BLAS to one thread per worker, or the workers compete for cores.
+A worker needs up to 0.35 GB for the largest rupture.
 
 ## Target layout
 
@@ -157,8 +172,7 @@ once.
    changes.
 2. **Make it the package.** Split `hf.py` into the layout above, add the plane adapter and
    validation at the boundary, expose it beside the old API, and add `pyproj` to its dependencies.
-3. **Make it fast.** Done in the reference, by the synthesis above, with no kernel. Still to
-   do in the package: batch `radiation`, and choose threads or processes in `hf-sim`.
+3. **Make it fast.** Done in the reference, by the synthesis above, with no kernel.
 4. **Switch the workflow.** `hf-sim` builds a `Sources` table. Run old and new over the
    validation events and compare residuals, including the correlation between stations.
    Gate: within the 2% band, apart from the changes decided below.
