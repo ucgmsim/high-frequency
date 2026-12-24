@@ -24,7 +24,7 @@ from hf_simulation import (
 )
 from hf_simulation import _hf_simulation as extension
 
-GRIDS = ("slip", "rise_time_s", "rupture_time_s", "stress_drop_bars")
+GRIDS = ("moment_n_m", "rise_time_s", "rupture_time_s", "stress_drop_bars")
 FLOAT32_LAYERS = ("thickness_km", "quality_factor_p", "quality_factor_s")
 FLOAT64_LAYERS = ("vp_km_s", "vsh_km_s", "density_g_cm3")
 STATION_ARRAYS = (
@@ -49,7 +49,7 @@ def segment_arguments() -> dict:
         "subfault_width_km": 1.5,
         "hypocentre_along_strike_km": 0.0,
         "hypocentre_down_dip_km": 1.5,
-        "slip": np.full((3, 4), 50.0, np.float32),
+        "moment_n_m": np.full((3, 4), 3e16, np.float32),
         "rise_time_s": np.full((3, 4), 0.5, np.float32),
         "rupture_time_s": np.zeros((3, 4), np.float32),
         "stress_drop_bars": np.full((3, 4), 50.0, np.float32),
@@ -120,8 +120,10 @@ def test_a_1d_grid_names_the_argument(name: str) -> None:
 
 def test_a_list_grid_names_the_argument() -> None:
     arguments = segment_arguments()
-    arguments["slip"] = [[50.0] * 4] * 3
-    with pytest.raises(TypeError, match="FaultSegment: 'slip' must be a 2-D float32"):
+    arguments["moment_n_m"] = [[3e16] * 4] * 3
+    with pytest.raises(
+        TypeError, match="FaultSegment: 'moment_n_m' must be a 2-D float32"
+    ):
         FaultSegment(**arguments)
 
 
@@ -189,9 +191,9 @@ def test_a_non_array_grid_names_its_type_and_the_fix(
 ) -> None:
     """The whole message: the type actually passed, and nothing after the fix."""
     arguments = segment_arguments()
-    arguments["slip"] = value
+    arguments["moment_n_m"] = value
     message = (
-        f"FaultSegment: 'slip' must be a 2-D float32 array, got {type_name}; "
+        f"FaultSegment: 'moment_n_m' must be a 2-D float32 array, got {type_name}; "
         "use np.asarray(..., dtype=np.float32)"
     )
     with pytest.raises(TypeError) as error:

@@ -318,7 +318,7 @@ and the whole thing is multiplied by ≈2, because Boore (1983, p. 1869) sets th
 about twice the duration of strong shaking.
 
 **Placement and summation.** Each subfault's contribution starts at its rupture time plus its
-S-wave travel time, and is added into the station record with a weight proportional to slip.
+S-wave travel time, and is added into the station record with a weight proportional to moment.
 Contributions can start before the record begins or after it ends; both are clipped.
 
 ---
@@ -339,7 +339,7 @@ Code identifier to symbol.
 | `calpha` | `c_α` | `α_τ` coefficient (= 0.1) | — |
 | `avg_subfault_km` | `dl` | average subfault dimension | km |
 | `total_moment_dyn_cm` | `M_o` | total seismic moment | dyn·cm |
-| `Slip` | `d_i` | subfault slip, as the `.stoch` file gives it | cm |
+| `Moment` | `m_i` | subfault seismic moment, an input | N·m |
 | `MomentWeight` | — | a subfault's share of the moment, mean 1 | — |
 | `rupture_fraction` | — | rupture-speed factor, fraction of β | — |
 

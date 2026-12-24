@@ -33,7 +33,7 @@ use hb_high::config::{
     HfConfig, PathDurationModel, PathParameters, RayType, RecordParameters, RuptureVelocity,
     SiteParameters, SourceParameters,
 };
-use hb_high::input::{Segment, Slip, Station, StochModel, Subfault, build_velocity_model};
+use hb_high::input::{Moment, Segment, Station, StochModel, Subfault, build_velocity_model};
 use hb_high::state::{InputLayer, VelocityModelInput};
 
 /// The `hf` block of `Rupture 71072`, the realisation this baseline is taken from, and the
@@ -295,7 +295,10 @@ fn velocity_model() -> VelocityModelInput {
 ///
 /// Each block runs down-dip rows outermost with the along-strike index fastest, which is the
 /// order [`Segment::new`] wants its grid in — so the values go straight in with no transpose.
-fn slip_model(path: &Path) -> StochModel {
+///
+/// The format holds slip in cm, which the 1-D model's rigidity at each row's centre turns into
+/// the moment the simulation takes.
+fn slip_model(path: &Path, vmod: &VelocityModelInput) -> StochModel {
     let text =
         std::fs::read_to_string(path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
     let mut tokens = text.split_ascii_whitespace();
@@ -328,6 +331,19 @@ fn slip_model(path: &Path) -> StochModel {
             };
             let (slip, rise, rupture) = (block("slip"), block("rise time"), block("rupture time"));
 
+            let row_step_km = subfault_width_km * dip_deg.to_radians().sin();
+            let moment = |k: usize| {
+                let row = (k / along_strike_count) as f32;
+                let depth_km = top_depth_km + (row + 0.5) * row_step_km;
+                let layer = vmod
+                    .iter()
+                    .find(|layer| depth_km <= layer.depth_km)
+                    .unwrap_or(&vmod[vmod.len() - 1]);
+                let rigidity = layer.vsh_km_s * layer.vsh_km_s * layer.density_g_cm3;
+                let area_km2 = (subfault_length_km * subfault_width_km) as f64;
+                Moment((slip[k] as f64 * rigidity * area_km2 * 1.0e13) as f32)
+            };
+
             Segment::builder()
                 .fault_lon_deg(fault_lon_deg)
                 .fault_lat_deg(fault_lat_deg)
@@ -344,7 +360,7 @@ fn slip_model(path: &Path) -> StochModel {
                 .subfaults(
                     (0..total)
                         .map(|k| Subfault {
-                            slip: Slip(slip[k]),
+                            moment: moment(k),
                             rise_time_s: rise[k],
                             rupture_time_s: rupture[k],
                             stress_drop_bars: 50.0,
@@ -366,9 +382,9 @@ fn main() {
         .ok()
         .map(|s| s.split(',').map(|n| n.trim().to_owned()).collect());
 
-    let slip = slip_model(&stoch);
-    let subfaults: usize = slip.segments.iter().map(Segment::subfault_total).sum();
     let vmod = velocity_model();
+    let slip = slip_model(&stoch, &vmod);
+    let subfaults: usize = slip.segments.iter().map(Segment::subfault_total).sum();
     let config = config();
 
     let build = Instant::now();

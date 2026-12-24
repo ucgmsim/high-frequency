@@ -30,7 +30,7 @@ use hb_high::config::{
     HfConfig, PathDurationModel, PathParameters, RayType, RecordParameters, RuptureVelocity,
     SiteParameters, SourceParameters,
 };
-use hb_high::input::{Segment, Slip, Station, StochModel, Subfault, build_velocity_model};
+use hb_high::input::{Moment, Segment, Station, StochModel, Subfault, build_velocity_model};
 use hb_high::sim::Simulator;
 use hb_high::state::VelocityModelInput;
 use ndarray::Array2;
@@ -91,8 +91,32 @@ fn summarise(acc: &Array2<f32>, ndata: usize) -> String {
     fields.join(" ")
 }
 
-/// A uniform-slip single-segment fault, `along` by `down` subfaults.
-fn uniform_fault(along: usize, down: usize) -> StochModel {
+/// The moment of `slip_cm` on a 1.5 km square subfault, from the 1-D model's rigidity at its
+/// centre. The snapshot was recorded when the simulation took slip and did this itself.
+fn moment(slip_cm: f32, depth_km: f32, vmod: &VelocityModelInput) -> Moment {
+    let layer = vmod
+        .iter()
+        .find(|layer| depth_km <= layer.depth_km)
+        .unwrap_or(&vmod[vmod.len() - 1]);
+    let rigidity_area = layer.vsh_km_s * layer.vsh_km_s * layer.density_g_cm3 * 1.5 * 1.5;
+    Moment((slip_cm as f64 * rigidity_area * 1.0e13) as f32)
+}
+
+/// A single-segment fault slipping 50 cm everywhere, `along` by `down` subfaults.
+fn uniform_fault(along: usize, down: usize, vmod: &VelocityModelInput) -> StochModel {
+    let row_step_km = 1.5 * 60f32.to_radians().sin();
+    let subfaults = (0..down)
+        .flat_map(|row| {
+            let depth_km = 1.0 + (row as f32 + 0.5) * row_step_km;
+            let subfault = Subfault {
+                moment: moment(50.0, depth_km, vmod),
+                rise_time_s: 0.5,
+                rupture_time_s: 0.0,
+                stress_drop_bars: 50.0,
+            };
+            vec![subfault; along]
+        })
+        .collect();
     let segment = Segment::builder()
         .fault_lon_deg(173.0)
         .fault_lat_deg(-43.0)
@@ -106,15 +130,7 @@ fn uniform_fault(along: usize, down: usize) -> StochModel {
         .top_depth_km(1.0)
         .hypocentre_along_strike_km(0.0)
         .hypocentre_down_dip_km(1.5)
-        .subfaults(vec![
-            Subfault {
-                slip: Slip(50.0),
-                rise_time_s: 0.5,
-                rupture_time_s: 0.0,
-                stress_drop_bars: 50.0
-            };
-            along * down
-        ])
+        .subfaults(subfaults)
         .build();
     StochModel::new(vec![segment])
 }
@@ -181,7 +197,7 @@ fn the_whole_pipeline_matches_the_recorded_snapshot() {
 
     let mut lines = Vec::new();
     for (label, along, down) in [("small", 4usize, 1usize), ("medium", 14, 8)] {
-        let slip = uniform_fault(along, down);
+        let slip = uniform_fault(along, down, &vmod);
         let origin = &slip.segments[0];
 
         for (seed, duration) in [(12345u64, 40.0f32), (987654321, 60.0)] {

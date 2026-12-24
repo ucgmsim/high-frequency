@@ -60,7 +60,8 @@ per-station site and path parameters (`kappa_s`, `q_frequency_exponent`), and
 returns every station at once. Everything else in `HfConfig` — including `fmax_hz`,
 the ray set and the path-duration model — is shared by the whole run. The stress
 parameter is per subfault: each `FaultSegment` takes a `stress_drop_bars` grid alongside
-`slip`. The rupture-velocity taper is the event's, unless a `FaultSegment` is
+`moment_n_m`, its subfaults' seismic moments (N·m). The caller computes the moments, from the
+rigidity its rupture was generated with; the 1-D velocity model is not used for this. The rupture-velocity taper is the event's, unless a `FaultSegment` is
 given its own `rupture_velocity`. A station's seed is a `uint64` derived by
 `station_seeds` through `numpy.random.SeedSequence` from a root seed and the
 station name, so stations are independent. Three properties follow, all of them
