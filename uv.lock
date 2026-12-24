@@ -164,12 +164,12 @@ name = "hf-simulation"
 source = { editable = "." }
 dependencies = [
     { name = "numpy" },
+    { name = "pyproj" },
 ]
 
 [package.optional-dependencies]
 test = [
     { name = "hypothesis", extra = ["numpy"] },
-    { name = "pyproj" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "xarray" },
@@ -190,7 +190,7 @@ dev = [
 requires-dist = [
     { name = "hypothesis", extras = ["numpy"], marker = "extra == 'test'", specifier = ">=6.151.0" },
     { name = "numpy", specifier = ">=2" },
-    { name = "pyproj", marker = "extra == 'test'", specifier = ">=3.7" },
+    { name = "pyproj", specifier = ">=3.7" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=9.0.2" },
     { name = "pytest-cov", marker = "extra == 'test'", specifier = ">=7.0.0" },
     { name = "xarray", marker = "extra == 'test'", specifier = ">=2024.1" },

@@ -9,12 +9,12 @@ description = "Stochastic high-frequency seismogram generation (EMOD3D hb_high, 
 readme = "README.md"
 requires-python = ">=3.12"
 dynamic = ["version"]
-dependencies = ["numpy>=2"]
+dependencies = ["numpy>=2", "pyproj>=3.7"]
 
 [tool.setuptools_scm]
 
 [project.optional-dependencies]
-test = ["hypothesis[numpy]>=6.151.0", "pytest>=9.0.2", "pytest-cov>=7.0.0", "pyproj>=3.7", "xarray>=2024.1"]
+test = ["hypothesis[numpy]>=6.151.0", "pytest>=9.0.2", "pytest-cov>=7.0.0", "xarray>=2024.1"]
 # Opt-in: hf_simulation.dataset needs xarray, the rest of the package does not.
 xarray = ["xarray>=2024.1"]
 types = []
@@ -26,9 +26,6 @@ dev = ["deptry", "npdlint", "ruff", "ty"]
 pep621_dev_dependency_groups = ["test", "types"]
 # Developer scripts, not part of the package.
 extend_exclude = ["harness", "reference"]
-
-[tool.ty.environment]
-extra-paths = ["reference"]
 
 [tool.ty.src]
 exclude = ["harness"]
@@ -93,30 +90,27 @@ known-first-party = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "hf_simulation"]
-pythonpath = ["reference"]
 addopts = "--doctest-modules"
 
 [tool.npdlint]
 include = ["hf_simulation"]
-extend-exclude = ["__init__.py"]
-numpydoc-compat = false
-select = [
-  "GL05",
-  "GL08",
-  "GL10",
-  "PR01",
-  "PR02",
-  "PR03",
-  "PR04",
-  "PR05",
-  "PR06",
-  "PR07",
-  "RT01",
-  "RT02",
-  "RT03",
-  "RT04",
-  "YD01",
-]
+select = ["ALL"]
+ignore = ["ES01", "SA01", "EX01"]
+
+[tool.npdlint.per-file-ignores]
+"**/__init__.py" = ["GL08"]
+
+# Properties read as attributes, so document them as "type: summary".
+[[tool.npdlint.scope]]
+match = { kind = "property" }
+extend-ignore = ["PR", "RT", "ES01"]
+extend-select = ["PT"]
+property-form = "type-line"
+
+# Dunder methods only need to exist.
+[[tool.npdlint.scope]]
+match = { kind = "any-method", dunder = true }
+select = ["GL08"]
 
 [tool.uv]
 cache-keys = [

@@ -1,6 +1,6 @@
-"""Compare `hf.simulate` with the Rust simulator: IM means over seeds, same inputs.
+"""Compare `simulation.simulate` with the Rust simulator: IM means over seeds, same inputs.
 
-uv run --no-sync --with pyproj python reference/compare.py CASE N_SEEDS
+uv run --no-sync python reference/compare.py CASE N_SEEDS
 """
 
 # ruff: noqa: ANN001, D101, D103
@@ -10,18 +10,18 @@ import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-import hf
 import numpy as np
 import pyproj
 
 import hf_simulation as rust
+from hf_simulation import duration, medium, simulation, sources
 
 FIXTURES = Path(__file__).parents[1] / "harness" / "fixtures"
 GEOD = pyproj.Geod(ellps="WGS84")
 KAPPA, Q_EXPONENT, SIGMA = 0.045, 0.6, 0.1
 BANDS = [(0.1, 0.2), (0.2, 0.5), (0.5, 1), (1, 2), (2, 5), (5, 10), (10, 20), (20, 40)]
 # The Rust table repeats its last slope past 270 km instead of the paper's 0.156.
-DURATION = dataclasses.replace(hf.BOORE_THOMPSON_2014, tail_s_km=16.8 / 95.0)
+DURATION = dataclasses.replace(duration.BOORE_THOMPSON_2014, tail_s_km=16.8 / 95.0)
 
 
 @dataclasses.dataclass
@@ -43,7 +43,7 @@ def read_layers():
     rows = np.loadtxt(FIXTURES / "velocity_model", skiprows=1)
     thickness, vp, vs, rho, qp, qs = rows.T.copy()
     f32 = np.float32
-    return hf.Layers(thickness, vs, rho, qs), rust.VelocityModel1D(
+    return medium.Layers(thickness, vs, rho, qs), rust.VelocityModel1D(
         thickness_km=thickness.astype(f32),
         vp_km_s=vp,
         vsh_km_s=vs,
@@ -94,7 +94,7 @@ def centres(plane):
     )
 
 
-def to_sources(planes, layers, rng, stress):
+def to_sources(planes, rng, stress):
     """The numpy inputs."""
     rows = []
     hypocentre = max(p.top + p.dhypo * np.sin(np.radians(p.dip)) for p in planes)
@@ -119,11 +119,11 @@ def to_sources(planes, layers, rng, stress):
                 p.rake * one,
                 p.moment.ravel(),
                 p.rupture_time.ravel(),
-                factor * layers.vs_km_s[layers.index(depth)],
+                factor,
                 stress * one,
             )
         )
-    return hf.Sources(*map(np.concatenate, zip(*rows, strict=True)))
+    return sources.Sources(*map(np.concatenate, zip(*rows, strict=True)))
 
 
 def to_slip_model(planes, stress):
@@ -188,25 +188,32 @@ def measures(record, dt):
 
 
 def numpy_run(job):
-    planes, layers, station, duration, dt, stress, seed = job
+    planes, layers, station, length, dt, stress, seed = job
     rng = np.random.default_rng(seed)
-    sources = to_sources(planes, layers, rng, stress)
-    site = hf.Station(*station, KAPPA, Q_EXPONENT)
+    rupture = to_sources(planes, rng, stress)
+    site = medium.Station(*station, KAPPA, Q_EXPONENT)
     return measures(
-        hf.simulate(
-            sources, layers, site, DURATION, duration_s=duration, dt_s=dt, rng=rng
+        simulation.simulate(
+            rupture,
+            layers,
+            site,
+            DURATION,
+            duration_s=length,
+            dt_s=dt,
+            rng=rng,
+            c0=2.1,
         ),
         dt,
     )[0]
 
 
-def compare(name, planes, station, duration, dt, n_seeds, stress=50.0):
+def compare(name, planes, station, length, dt, n_seeds, stress=50.0):
     layers, rust_layers = read_layers()
     simulator = rust.Simulator(
         to_slip_model(planes, stress),
         rust_layers,
         rust.HfConfig(
-            record=rust.RecordParameters(duration_s=duration, dt=dt),
+            record=rust.RecordParameters(duration_s=length, dt=dt),
             source=rust.SourceParameters(corner_frequency_constant=2.1),
             path=rust.PathParameters(
                 path_duration_model=rust.PathDurationModel.BOORE_THOMPSON_2014
@@ -225,7 +232,7 @@ def compare(name, planes, station, duration, dt, n_seeds, stress=50.0):
     rust_s = (time.perf_counter() - began) / n_seeds
     old = np.stack([measures(r.astype(float), dt)[0] for r in records.swapaxes(0, 1)])
     began = time.perf_counter()
-    jobs = [(planes, layers, station, duration, dt, stress, s) for s in range(n_seeds)]
+    jobs = [(planes, layers, station, length, dt, stress, s) for s in range(n_seeds)]
     numpy_run(jobs[0])
     one_s = time.perf_counter() - began
     with ProcessPoolExecutor(2) as pool:
@@ -235,12 +242,14 @@ def compare(name, planes, station, duration, dt, n_seeds, stress=50.0):
     error = np.sqrt((new.var(0, ddof=1) + old.var(0, ddof=1)) / n_seeds)
     spread = new.std(0) / old.std(0)
     print(
-        f"\n{name}: {sum(p.moment.size for p in planes)} sources, {duration:g} s, dt {dt:g}, "
+        f"\n{name}: {sum(p.moment.size for p in planes)} sources, {length:g} s, dt {dt:g}, "
         f"{n_seeds} seeds; s/station rust {rust_s:.3f}, numpy {one_s:.2f}"
     )
     print(
         f"{'':>12}"
-        + "".join(f"{c + ' ln(numpy/rust)':>26}{'sd':>6}" for c in hf.COMPONENTS)
+        + "".join(
+            f"{c + ' ln(numpy/rust)':>26}{'sd':>6}" for c in simulation.COMPONENTS
+        )
     )
     for k, im in enumerate(names):
         print(
