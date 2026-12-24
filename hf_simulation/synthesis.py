@@ -60,16 +60,18 @@ def low_rank(
     """
     level = np.sqrt((spectra**2).mean(0))
     size = np.sqrt(((spectra / level) ** 2).mean(1, keepdims=True))
-    left, value, right = np.linalg.svd(spectra / level / size, full_matrices=False)
+    scaled = spectra / level / size
+    # Only the right side is needed, and R has the same one as thousands of rows.
+    _, value, right = np.linalg.svd(np.linalg.qr(scaled, mode="r"), full_matrices=False)
     rank = np.count_nonzero(value > TOLERANCE * value[0])
-    left, value, right = left[:, :rank], value[:rank], right[:rank]
+    right = right[:rank]
     # A singular vector's sign is arbitrary. Fixing it makes a seed give one record.
     peak = np.abs(right).argmax(1)[:, None]
-    sign = np.sign(np.take_along_axis(right, peak, 1))
+    right *= np.sign(np.take_along_axis(right, peak, 1))
     x, grid = np.log(np.maximum(frequency_hz, coarse_hz[0])), np.log(coarse_hz)
-    basis = np.stack([np.interp(x, grid, row) for row in right * sign])
+    basis = np.stack([np.interp(x, grid, row) for row in right])
     basis *= np.exp(np.interp(x, grid, np.log(level)))
-    return size * left * value * sign.T, basis
+    return size * (scaled @ right.T), basis
 
 
 def modulated_noise(

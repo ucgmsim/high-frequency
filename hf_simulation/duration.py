@@ -4,12 +4,7 @@ import dataclasses
 
 import numpy as np
 
-__all__ = [
-    "BOORE_THOMPSON_2014",
-    "BOORE_THOMPSON_2015",
-    "GRAVES_PITARKA_2010",
-    "PathDuration",
-]
+from hf_simulation._checks import checked
 
 
 @dataclasses.dataclass(frozen=True)
@@ -32,6 +27,9 @@ class PathDuration:
 
     def __post_init__(self) -> None:
         """Check that the table is one `np.interp` can read."""
+        checked("distance_km", self.distance_km)
+        checked("duration_s", self.duration_s, least=0.0)
+        checked("tail_s_km", self.tail_s_km, least=0.0)
         if len(self.distance_km) != len(self.duration_s):
             raise ValueError("distance_km and duration_s must have the same length")
         if self.distance_km[0] != 0.0 or np.any(np.diff(self.distance_km) <= 0.0):

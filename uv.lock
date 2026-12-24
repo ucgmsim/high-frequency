@@ -169,7 +169,7 @@ dependencies = [
 
 [package.optional-dependencies]
 test = [
-    { name = "hypothesis", extra = ["numpy"] },
+    { name = "hypothesis" },
     { name = "pytest" },
     { name = "pytest-cov" },
 ]
@@ -184,7 +184,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "hypothesis", extras = ["numpy"], marker = "extra == 'test'", specifier = ">=6.151.0" },
+    { name = "hypothesis", marker = "extra == 'test'", specifier = ">=6.151.0" },
     { name = "numpy", specifier = ">=2" },
     { name = "pyproj", specifier = ">=3.7" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=9.0.2" },
@@ -274,11 +274,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/99/af/c1eb767aa8af1caf0ddd717938d77c520dbceb5c1d5210b56abc5ca53de5/hypothesis-6.170.1-cp315-abi3.abi3t-win32.whl", hash = "sha256:18ba438f706d361ea9ac2de7b769ca25881d4cf00e3feee2b891e9fe3de8ede3", size = 680752, upload-time = "2026-10-16T16:45:05.814Z" },
     { url = "https://files.pythonhosted.org/packages/9b/b7/2964b8703406fcf117db1e002c14af08511384cd81c487c1d13dc835810d/hypothesis-6.170.1-cp315-abi3.abi3t-win_amd64.whl", hash = "sha256:6cb263b857da574791b97d7a7ef2c648508c42655808267483bdae97536a2c03", size = 687084, upload-time = "2026-10-16T16:46:36.796Z" },
     { url = "https://files.pythonhosted.org/packages/23/7f/0e5f88c2bdb8fcfe24cd46365b3fa9ce2312138c3646fcb267cfc67631dd/hypothesis-6.170.1-cp315-abi3.abi3t-win_arm64.whl", hash = "sha256:a12e6f79d7ed5342f3e0165a30da04c32b986d03a187dad82c6f86382f968703", size = 685029, upload-time = "2026-10-16T16:45:30.418Z" },
-]
-
-[package.optional-dependencies]
-numpy = [
-    { name = "numpy" },
 ]
 
 [[package]]

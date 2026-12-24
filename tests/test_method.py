@@ -1,6 +1,7 @@
 """Properties of the method, from the source spectrum to the record."""
 
 import dataclasses
+from typing import Any
 
 import numpy as np
 import pytest
@@ -24,11 +25,12 @@ CRUST = medium.Layers(
     density_g_cm3=np.array([1.8, 2.0, 2.4, 2.7, 2.7, 3.3]),
     qs=np.array([25.0, 60.0, 120.0, 170.0, 165.0, 225.0]),
 )
+STATION = medium.Station(172.2, -43.4, kappa_s=0.045, q_exponent=0.6)
 
 
-def make_sources(n: int = 1, **columns: float | np.ndarray) -> sources.Sources:
-    """`n` sources at 10 km depth in Canterbury, with any columns replaced."""
-    defaults = {
+def make_sources(**columns: Any) -> sources.Sources:
+    """Sources at 10 km depth in Canterbury, with any columns replaced."""
+    defaults: dict[str, Any] = {
         "longitude_deg": 172.0,
         "latitude_deg": -43.5,
         "depth_km": 10.0,
@@ -41,17 +43,14 @@ def make_sources(n: int = 1, **columns: float | np.ndarray) -> sources.Sources:
         "rupture_speed_fraction": 0.8,
         "stress_drop_bars": 50.0,
     }
-    return sources.Sources(
-        **{name: np.full(n, value) for name, value in (defaults | columns).items()}
-    )
+    return sources.Sources(**(defaults | columns))
 
 
 def simulate(rupture: sources.Sources, seed: int = 0, **settings: float) -> np.ndarray:
-    station = medium.Station(172.2, -43.4, kappa_s=0.045, q_exponent=0.6)
     options = {"duration_s": 40.0, "dt_s": 0.01} | settings
     rng = np.random.default_rng(seed)
     return simulation.simulate(
-        rupture, CRUST, station, duration.BOORE_THOMPSON_2014, rng=rng, **options
+        rupture, CRUST, STATION, duration.BOORE_THOMPSON_2014, rng=rng, **options
     )
 
 
@@ -64,7 +63,7 @@ def test_equal_sources_follow_graves_and_pitarka() -> None:
     corner = 2.1 * (0.8 * 3.5) / (np.pi * dl)
     frankel = n * moment / (np.sqrt(n) * stress)
     long_period, effective_corner = sources.brune(
-        make_sources(n), np.array(3.5), c0=2.1, c_alpha=0.0
+        make_sources(moment_n_m=np.full(n, 1e17)), np.array(3.5), c0=2.1, c_alpha=0.0
     )
     np.testing.assert_allclose(long_period, frankel * stress)
     np.testing.assert_allclose(effective_corner, corner / np.sqrt(frankel))
@@ -79,9 +78,8 @@ def test_dividing_sources_leaves_the_summed_spectrum_alone(
 ) -> None:
     # Each source is cut into its own number of pieces, so the pieces differ in size.
     count = np.array(pieces[: len(moment)])
-    whole = make_sources(len(moment), moment_n_m=np.array(moment))
+    whole = make_sources(moment_n_m=np.array(moment))
     cut = make_sources(
-        count.sum(),
         area_km2=np.repeat(4.0 / count, count),
         moment_n_m=np.repeat(moment / count, count),
     )
@@ -347,10 +345,10 @@ def test_sources_add_in_power() -> None:
         return np.add.reduceat(energy, [0, 10, 50], axis=-1)
 
     parts = [
-        power(make_sources(1, **{k: v[i] for k, v in alone.items()}), range(400))
+        power(make_sources(**{k: v[i] for k, v in alone.items()}), range(400))
         for i in range(4)
     ]
-    total = power(make_sources(4, **whole), range(1000, 1400))
+    total = power(make_sources(**whole), range(1000, 1400))
     expected = np.sum(parts, axis=0)
     loud = expected > 0.01 * expected.max(axis=1, keepdims=True)
     np.testing.assert_allclose(total[loud], expected[loud], rtol=0.15)
@@ -396,9 +394,8 @@ def test_modulated_noise_has_the_covariance_asked_for() -> None:
 def test_energy_arrives_with_the_wave_and_lasts_as_long_as_the_window() -> None:
     # The window starts a fifth of its length T before the wave arrives. Its square is a
     # gamma distribution, with b = 1.253 in t^b, and so a mean of 0.2 T (2b + 1) / 2b.
-    station = medium.Station(172.2, -43.4, kappa_s=0.045, q_exponent=0.6)
     rupture = make_sources(rupture_time_s=12.0)
-    distance, _ = medium.geodesic(rupture, station)
+    distance, _ = medium.geodesic(rupture, STATION)
     arrival = 12.0 + medium.trace(CRUST, rupture.depth_km, distance).time_s[0]
     _, corner = sources.brune(rupture, np.array(3.3), c0=2.0, c_alpha=0.1)
     path = duration.BOORE_THOMPSON_2014(np.hypot(distance, 10.0))
@@ -413,15 +410,6 @@ def test_energy_arrives_with_the_wave_and_lasts_as_long_as_the_window() -> None:
 
 def test_a_source_that_arrives_after_the_record_adds_nothing() -> None:
     assert not simulate(make_sources(rupture_time_s=500.0)).any()
-
-
-def test_a_source_without_moment_changes_nothing() -> None:
-    moment = np.array([1e17, 0.0, 2e17])
-    three = make_sources(3, moment_n_m=moment, rupture_time_s=np.array([0.0, 1.0, 2.0]))
-    two = make_sources(
-        2, moment_n_m=moment[[0, 2]], rupture_time_s=np.array([0.0, 2.0])
-    )
-    np.testing.assert_allclose(simulate(three), simulate(two), rtol=1e-9)
 
 
 @pytest.mark.parametrize(

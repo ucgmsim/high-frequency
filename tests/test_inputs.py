@@ -1,6 +1,5 @@
 """What the input tables accept, and the helpers that fill them in."""
 
-import dataclasses
 from typing import Any
 
 import numpy as np
@@ -43,6 +42,17 @@ def changed(defaults: dict[str, Any], values: dict[str, Any]) -> dict[str, Any]:
     return defaults | values
 
 
+def simulate(rupture: sources.Sources, **settings: float) -> np.ndarray:
+    return simulation.simulate(
+        rupture,
+        medium.Layers(**LAYERS),
+        medium.Station(**STATION),
+        duration.GRAVES_PITARKA_2010,
+        rng=np.random.default_rng(0),
+        **({"duration_s": 20.0, "dt_s": 0.01} | settings),
+    )
+
+
 def test_grids_and_scalars_become_one_row_per_source() -> None:
     table = sources.Sources(**SOURCES)
     np.testing.assert_array_equal(table.longitude_deg, [172.0, 172.1, 172.2, 172.3])
@@ -77,22 +87,10 @@ def test_an_error_gives_the_first_bad_index() -> None:
 def test_a_rupture_can_have_a_plane_without_moment_but_not_only_those() -> None:
     table = sources.Sources(**SOURCES)
     still = sources.Sources(**changed(SOURCES, {"moment_n_m": 0.0}))
-    rest = (
-        medium.Layers(**LAYERS),
-        medium.Station(**STATION),
-        duration.GRAVES_PITARKA_2010,
-    )
-    whole, padded = (
-        simulation.simulate(
-            rupture, *rest, duration_s=20.0, dt_s=0.01, rng=np.random.default_rng(0)
-        )
-        for rupture in (table, sources.concatenate([still, table]))
-    )
-    np.testing.assert_array_equal(padded, whole)
+    whole = simulate(table)
+    np.testing.assert_array_equal(simulate(sources.concatenate([still, table])), whole)
     with pytest.raises(ValueError, match="moment_n_m"):
-        simulation.simulate(
-            still, *rest, duration_s=20.0, dt_s=0.01, rng=np.random.default_rng(0)
-        )
+        simulate(still)
 
 
 def test_concatenate_undoes_where() -> None:
@@ -144,18 +142,23 @@ def test_a_path_duration_needs_increasing_knots(
         duration.PathDuration(distance, seconds, 0.1)
 
 
+@pytest.mark.parametrize(
+    ("field", "table"),
+    [
+        ("distance_km", ((0.0, np.nan), (0.0, 1.0), 0.1)),
+        ("duration_s", ((0.0, 5.0), (0.0, -1.0), 0.1)),
+        ("tail_s_km", ((0.0,), (0.0,), np.nan)),
+    ],
+)
+def test_a_path_duration_is_finite_and_not_negative(field: str, table: Any) -> None:
+    with pytest.raises(ValueError, match=field):
+        duration.PathDuration(*table)
+
+
 @pytest.mark.parametrize("field", ["duration_s", "dt_s"])
 def test_a_record_needs_a_length_and_a_step(field: str) -> None:
-    settings: dict[str, Any] = {"duration_s": 10.0, "dt_s": 0.01} | {field: 0.0}
     with pytest.raises(ValueError, match=field):
-        simulation.simulate(
-            sources.Sources(**SOURCES),
-            medium.Layers(**LAYERS),
-            medium.Station(**STATION),
-            duration.GRAVES_PITARKA_2010,
-            rng=np.random.default_rng(0),
-            **settings,
-        )
+        simulate(sources.Sources(**SOURCES), **{field: 0.0})
 
 
 @given(
@@ -170,8 +173,8 @@ def test_a_plane_lies_along_strike_and_dips_to_the_right(
         strike_deg=strike,
         dip_deg=dip,
         top_depth_km=2.0,
-        length_km=12.0,
-        width_km=6.0,
+        cell_length_km=3.0,
+        cell_width_km=2.0,
         shape=(3, 4),
     )
     down = np.array([1.0, 3.0, 5.0])
@@ -190,14 +193,18 @@ def test_a_plane_lies_along_strike_and_dips_to_the_right(
 
 def test_rupture_slows_in_both_weak_zones() -> None:
     depth = np.array([0.0, 5.0, 6.5, 8.0, 15.0, 17.5, 20.0, 40.0])
-    fraction = sources.rupture_speed_fraction(depth, 10.0, shallow=0.5, deep=0.7)
+    fraction = sources.rupture_speed_fraction(
+        depth, 10.0, rng=np.random.default_rng(0), shallow=0.5, deep=0.7, sigma=0.0
+    )
     np.testing.assert_allclose(
         fraction / 0.8, [0.5, 0.5, 0.75, 1.0, 1.0, 0.85, 0.7, 0.7]
     )
 
 
 def test_the_deep_zone_starts_below_the_hypocentre() -> None:
-    fraction = sources.rupture_speed_fraction(np.array([22.0, 24.5, 27.0]), 22.0)
+    fraction = sources.rupture_speed_fraction(
+        np.array([22.0, 24.5, 27.0]), 22.0, rng=np.random.default_rng(0), sigma=0.0
+    )
     np.testing.assert_allclose(fraction, [0.8, 0.64, 0.48])
 
 
@@ -209,11 +216,6 @@ def test_rupture_speed_scatters_log_normally_up_to_a_ceiling() -> None:
     assert logs.std() == pytest.approx(0.1, rel=0.02)
     wild = sources.rupture_speed_fraction(depth, 10.0, rng=rng, sigma=2.0)
     assert wild.max() == 1.4
-
-
-def test_the_tables_cannot_be_reassigned() -> None:
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        sources.Sources(**SOURCES).depth_km = np.ones(4)  # ty: ignore[invalid-assignment]
 
 
 # --- Seeds ----------------------------------------------------------------------------

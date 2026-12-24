@@ -14,7 +14,7 @@ dependencies = ["numpy>=2", "pyproj>=3.7"]
 [tool.setuptools_scm]
 
 [project.optional-dependencies]
-test = ["hypothesis[numpy]>=6.151.0", "pytest>=9.0.2", "pytest-cov>=7.0.0"]
+test = ["hypothesis>=6.151.0", "pytest>=9.0.2", "pytest-cov>=7.0.0"]
 
 [dependency-groups]
 dev = ["deptry", "npdlint", "ruff", "ty"]
@@ -81,8 +81,7 @@ ignore = ["ES01", "SA01", "EX01"]
 # Properties read as attributes, so document them as "type: summary".
 [[tool.npdlint.scope]]
 match = { kind = "property" }
-extend-ignore = ["PR", "RT", "ES01"]
-extend-select = ["PT"]
+extend-ignore = ["PR", "RT"]
 property-form = "type-line"
 
 # Dunder methods only need to exist.

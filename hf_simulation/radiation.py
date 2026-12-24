@@ -6,6 +6,8 @@ from hf_simulation.sources import Sources
 
 CONE = np.radians(45.0)  # half-width of the horizontals' average, G&P (2010)
 VERTICAL_CONE = np.radians(40.0)
+NODE, WEIGHT = np.polynomial.legendre.leggauss(5)
+NODE, WEIGHT = CONE * NODE, WEIGHT / 2.0
 
 
 def moment_tensor(strike: np.ndarray, dip: np.ndarray, rake: np.ndarray) -> np.ndarray:
@@ -80,24 +82,23 @@ def radiation(sources: Sources, azimuth: np.ndarray, takeoff: np.ndarray) -> np.
     np.ndarray
         Coefficients, one row for each source and one column for each component.
     """
-    node, weight = np.polynomial.legendre.leggauss(5)
-    node, weight = CONE * node, weight / 2.0
+    # Sources often share a mechanism, so average each different one once.
     angles = np.radians([sources.strike_deg, sources.dip_deg, sources.rake_deg])
-    strike, dip, rake = angles[..., None]
-    ds, dd, dr = (grid.ravel() for grid in np.meshgrid(node, node, node))
+    mechanisms, which = np.unique(angles, axis=1, return_inverse=True)
+    strike, dip, rake = mechanisms[..., None]
+    which = which.ravel()  # numpy 2.0 adds an axis
+    ds, dd, dr = (grid.ravel() for grid in np.meshgrid(NODE, NODE, NODE))
     tensors = moment_tensor(strike + ds, dip + dd, rake + dr)
-    cube = np.einsum("i,j,k", weight, weight, weight).ravel()
+    cube = np.einsum("i,j,k", WEIGHT, WEIGHT, WEIGHT).ravel()
     mechanism = np.einsum("k,nki,nkj->nij", cube, tensors, tensors, optimize=True)
 
-    da, dt = (grid.ravel() for grid in np.meshgrid(node, node))
+    da, dt = (grid.ravel() for grid in np.meshgrid(NODE, NODE))
     az = azimuth[:, None] + da
     sv, sh = np.moveaxis(shear_projection(az, takeoff[:, None] + dt), -2, 0)
     cos, sin = np.cos(az)[..., None], np.sin(az)[..., None]
     pair = np.stack([sv * sin + sh * cos, sv * cos - sh * sin], 1)
-    both = np.kron(weight, weight)
-    square = np.einsum(
-        "k,ncki,nij,nckj->nc", both, pair, mechanism, pair, optimize=True
-    )
+    both = np.kron(WEIGHT, WEIGHT)
+    square = np.einsum("k,ncki,ncki->nc", both, pair @ mechanism[which, None], pair)
 
     middle = (np.arange(24) + 0.5) / 24
     low = np.cos(np.maximum(takeoff - VERTICAL_CONE, np.pi / 2))[:, None]
@@ -105,7 +106,7 @@ def radiation(sources: Sources, azimuth: np.ndarray, takeoff: np.ndarray) -> np.
     cone = np.arccos(low + (high - low) * middle)[:, :, None]
     # SV = sin(2 takeoff) / 2 * upright(azimuth) + cos(2 takeoff) * oblique(azimuth)
     compass = np.stack([np.cos(2 * np.pi * middle), np.sin(2 * np.pi * middle)])
-    tensor = moment_tensor(strike, dip, rake).reshape(-1, 3, 3)
+    tensor = moment_tensor(strike, dip, rake).reshape(-1, 3, 3)[which]
     upright = np.einsum("ia,nij,ja->na", compass, tensor[:, :2, :2], compass)
     upright = (upright - tensor[:, 2, 2:])[:, None]
     oblique = (tensor[:, 2, :2] @ compass)[:, None]

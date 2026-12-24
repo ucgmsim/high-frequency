@@ -9,8 +9,6 @@ import pyproj
 
 from hf_simulation._checks import checked
 
-__all__ = ["Sources", "concatenate", "plane_centres", "rupture_speed_fraction"]
-
 NEWTON_METRE = 1.0e7  # dyn cm
 BAR_KM3 = 1.0e21  # dyn cm
 WGS84 = pyproj.Geod(ellps="WGS84")
@@ -18,6 +16,15 @@ WGS84 = pyproj.Geod(ellps="WGS84")
 SHALLOW_KM = (5.0, 8.0)  # the shallow weak zone fades out over these depths, G&P (2010)
 DEEP_KM = (15.0, 20.0)  # and the deep one fades in over these, G&P (2015)
 FASTEST = 1.4  # ceiling on a scattered rupture speed, as a fraction of the shear speed
+
+BOUNDS = {
+    "latitude_deg": {"least": -90.0, "most": 90.0},
+    "depth_km": {"above": 0.0},
+    "area_km2": {"above": 0.0},
+    "moment_n_m": {"least": 0.0},
+    "rupture_speed_fraction": {"above": 0.0},
+    "stress_drop_bars": {"above": 0.0},
+}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -67,28 +74,14 @@ class Sources:
 
     def __post_init__(self) -> None:
         """Broadcast, flatten and check the fields."""
-        positive = {
-            "depth_km",
-            "area_km2",
-            "rupture_speed_fraction",
-            "stress_drop_bars",
-        }
-        limits = {"latitude_deg": 90.0}
         columns = {
-            name: checked(
-                name,
-                values,
-                positive=name in positive,
-                limit=limits.get(name, np.inf),
-            )
+            name: checked(name, values, **BOUNDS.get(name, {}))
             for name, values in vars(self).items()
         }
         for name, column in zip(
             columns, np.broadcast_arrays(*columns.values()), strict=True
         ):
             object.__setattr__(self, name, column.ravel())
-        if np.any(self.moment_n_m < 0.0):
-            raise ValueError("moment_n_m must not be negative")
 
     def where(self, keep: np.ndarray) -> Self:
         """Select sources.
@@ -130,8 +123,8 @@ def plane_centres(
     strike_deg: float,
     dip_deg: float,
     top_depth_km: float,
-    length_km: float,
-    width_km: float,
+    cell_length_km: float,
+    cell_width_km: float,
     shape: tuple[int, int],
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Divide a dipping plane into a grid, and return the middle of each cell.
@@ -148,10 +141,10 @@ def plane_centres(
         Dip from horizontal.
     top_depth_km : float
         Depth of the top edge.
-    length_km : float
-        Length of the plane along strike.
-    width_km : float
-        Width of the plane down dip.
+    cell_length_km : float
+        Length of a cell along strike.
+    cell_width_km : float
+        Width of a cell down dip.
     shape : tuple of int
         Number of cells down dip, and along strike.
 
@@ -164,24 +157,25 @@ def plane_centres(
     depth_km : np.ndarray
         Depths, likewise.
     """
-    down, along = (np.indices(shape) + 0.5) / np.reshape(shape, (2, 1, 1))
-    along = (along - 0.5) * length_km
+    row, column = np.indices(shape) + 0.5
+    along = (column - shape[1] / 2) * cell_length_km
+    down = row * cell_width_km
     dip = np.radians(dip_deg)
-    across = down * width_km * np.cos(dip)
+    across = down * np.cos(dip)
     longitude, latitude, _ = WGS84.fwd(
         np.full(shape, longitude_deg),
         np.full(shape, latitude_deg),
         strike_deg + np.degrees(np.arctan2(across, along)),
         1000.0 * np.hypot(across, along),
     )
-    return longitude, latitude, top_depth_km + down * width_km * np.sin(dip)
+    return longitude, latitude, top_depth_km + down * np.sin(dip)
 
 
 def rupture_speed_fraction(
     depth_km: np.ndarray,
     hypocentre_depth_km: float,
     *,
-    rng: np.random.Generator | None = None,
+    rng: np.random.Generator,
     fraction: float = 0.8,
     shallow: float = 0.6,
     deep: float = 0.6,
@@ -198,8 +192,8 @@ def rupture_speed_fraction(
         Depth of each source.
     hypocentre_depth_km : float
         Depth of the hypocentre, or of the deepest one if there are several.
-    rng : np.random.Generator, optional
-        Source of the scatter. Without one there is no scatter.
+    rng : np.random.Generator
+        Source of the scatter.
     fraction : float, optional
         The fraction between the weak zones. Default 0.8, as published.
     shallow : float, optional
@@ -209,7 +203,7 @@ def rupture_speed_fraction(
         Factor on it in the deep zone. Default 0.6, as production uses. The published
         value is 0.7.
     sigma : float, optional
-        Log-normal scatter between sources. Default 0.1, as production uses.
+        Log-normal scatter between sources, or 0 for none. Default 0.1, as production uses.
 
     Returns
     -------
@@ -219,8 +213,6 @@ def rupture_speed_fraction(
     lower = max(0.0, hypocentre_depth_km - DEEP_KM[0])
     knots = [*SHALLOW_KM, DEEP_KM[0] + lower, DEEP_KM[1] + lower]
     mean = fraction * np.interp(depth_km, knots, [shallow, 1.0, 1.0, deep])
-    if rng is None:
-        return mean
     scatter = np.exp(sigma * rng.standard_normal(np.shape(depth_km)))
     return np.minimum(mean * scatter, FASTEST)
 

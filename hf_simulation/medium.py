@@ -3,14 +3,9 @@
 import dataclasses
 
 import numpy as np
-import pyproj
 
 from hf_simulation._checks import checked
-from hf_simulation.sources import Sources
-
-__all__ = ["Layers", "Station"]
-
-WGS84 = pyproj.Geod(ellps="WGS84")
+from hf_simulation.sources import WGS84, Sources
 
 
 @dataclasses.dataclass(frozen=True)
@@ -37,14 +32,15 @@ class Layers:
     def __post_init__(self) -> None:
         """Check the layers, and make the half-space's thickness infinite."""
         thickness = np.array(self.thickness_km, dtype=float)
-        thickness[-1:] = 1.0
-        columns = vars(self) | {"thickness_km": thickness}
-        for name, values in columns.items():
-            object.__setattr__(self, name, checked(name, values, positive=True))
+        checked("thickness_km", thickness[:-1], above=0.0)
+        thickness[-1:] = np.inf
+        object.__setattr__(self, "thickness_km", thickness)
+        for name in ("vs_km_s", "density_g_cm3", "qs"):
+            column = checked(name, getattr(self, name), above=0.0)
+            object.__setattr__(self, name, column)
         shapes = {np.shape(column) for column in vars(self).values()}
         if shapes != {(thickness.size,)} or thickness.size == 0:
             raise ValueError("Layers needs one value of each property per layer")
-        thickness[-1:] = np.inf
 
     @property
     def top_km(self) -> np.ndarray:
@@ -93,10 +89,9 @@ class Station:
     def __post_init__(self) -> None:
         """Check the values."""
         checked("longitude_deg", self.longitude_deg)
-        checked("latitude_deg", self.latitude_deg, limit=90.0)
+        checked("latitude_deg", self.latitude_deg, least=-90.0, most=90.0)
         checked("q_exponent", self.q_exponent)
-        if checked("kappa_s", self.kappa_s) < 0.0:
-            raise ValueError(f"kappa_s must not be negative, got {self.kappa_s}")
+        checked("kappa_s", self.kappa_s, least=0.0)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -138,10 +133,13 @@ def geodesic(sources: Sources, station: Station) -> tuple[np.ndarray, np.ndarray
     azimuth : np.ndarray
         Azimuth at the source, in radians clockwise from north.
     """
-    source = sources.longitude_deg, sources.latitude_deg
-    site = station.longitude_deg, station.latitude_deg
-    ends = np.broadcast_arrays(*source, *site)
-    azimuth, _, metres = WGS84.inv(ends[0], ends[1], ends[2], ends[3])
+    from_lon, from_lat, to_lon, to_lat = np.broadcast_arrays(
+        sources.longitude_deg,
+        sources.latitude_deg,
+        station.longitude_deg,
+        station.latitude_deg,
+    )
+    azimuth, _, metres = WGS84.inv(from_lon, from_lat, to_lon, to_lat)
     return metres / 1000.0, np.radians(azimuth)
 
 

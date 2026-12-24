@@ -13,7 +13,7 @@ A magnitude 6 fault of 5 by 6 cells, recorded at one station:
 >>> rng = np.random.default_rng(1)
 >>> longitude, latitude, depth = hf.plane_centres(
 ...     172.0, -43.5, strike_deg=40.0, dip_deg=60.0, top_depth_km=3.0,
-...     length_km=12.0, width_km=10.0, shape=(5, 6),
+...     cell_length_km=2.0, cell_width_km=2.0, shape=(5, 6),
 ... )
 >>> sources = hf.Sources(
 ...     longitude_deg=longitude,

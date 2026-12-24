@@ -13,8 +13,6 @@ from hf_simulation.radiation import radiation
 from hf_simulation.sources import Sources, brune
 from hf_simulation.synthesis import PEAK, low_rank, modulated_noise, window
 
-__all__ = ["COMPONENTS", "simulate", "station_seeds"]
-
 COMPONENTS = ("090", "000", "ver")
 """The components of a record, in order: east, north and vertical."""
 
@@ -97,8 +95,8 @@ def simulate(
         Acceleration in cm/s^2, (component, time), from the origin time. The components
         are `COMPONENTS`.
     """
-    checked("duration_s", duration_s, positive=True)
-    checked("dt_s", dt_s, positive=True)
+    checked("duration_s", duration_s, above=0.0)
+    checked("dt_s", dt_s, above=0.0)
     sources = sources.where(sources.moment_n_m > 0.0)
     if sources.moment_n_m.size == 0:
         raise ValueError("moment_n_m is zero for every source")
@@ -121,8 +119,7 @@ def simulate(
     # Room for windows that lead the origin time, and for the filters to ring.
     first = math.floor(start.min() / dt_s)
     last = min(n_record, math.ceil((start + 2.0 * length).max() / dt_s))
-    n_lead = max(0, -first)
-    n = 2 ** math.ceil(math.log2(n_lead + 1.1 * n_record))
+    n = 2 ** math.ceil(math.log2(max(0, -first) + 1.1 * n_record))
     frequency = np.fft.rfftfreq(n, dt_s)
     coarse = np.geomspace(frequency[1], frequency[-1], 300)
     attenuated = np.pi * rays.t_star_s[:, None] * coarse ** (1.0 - station.q_exponent)
@@ -138,10 +135,11 @@ def simulate(
     products = np.einsum("nc,nk,nl->nckl", amplitude**2, weight, weight)
     covariance = np.tensordot(power, products, 1)
     noise = np.zeros((3, len(basis), n))
+    # The transform is circular, so what comes before the origin time wraps to the end.
     drawn = modulated_noise(covariance, n_step, rng)[..., : last - first]
-    noise[..., n_lead + first : n_lead + last] = drawn
+    noise[..., np.arange(first, last) % n] = drawn
 
     spectrum = (basis * np.fft.rfft(noise)).sum(1) * (2.0 * np.pi * frequency) ** 2
     spectrum *= np.exp(-np.pi * station.kappa_s * frequency)
     record = np.fft.irfft(spectrum, n) / math.sqrt(dt_s)
-    return record[:, n_lead : n_lead + n_record]
+    return record[:, :n_record]
