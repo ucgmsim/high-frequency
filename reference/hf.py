@@ -32,6 +32,9 @@ END = 0.05  # its height at that length, as a fraction of the peak
 CONE = np.radians(45.0)  # half-width of the horizontals' radiation average, G&P (2010)
 VERTICAL_CONE = np.radians(40.0)
 
+TOLERANCE = 1e-4  # smallest singular value kept of the sources' spectra, relative
+WINDOW_STEPS = 100  # times the noise's covariance is worked out in the shortest window
+
 # --- Inputs ---------------------------------------------------------------------------
 
 
@@ -128,24 +131,13 @@ def brune(sources: Sources, c0: float, c_alpha: float) -> tuple[np.ndarray, np.n
     level is stress * a^(3/2) * f_ci^2, scaled by slip over mean slip.
     """
     area = sources.area_km2
-    radiating_area = area[sources.moment_n_m > 0.0].sum()
-    moment = sources.moment_n_m * NEWTON_METRE * np.sqrt(radiating_area / area)
-    subfault_corner = (
-        c0
-        * sources.rupture_speed_km_s
-        / (
-            corner_scale(sources.dip_deg, sources.rake_deg, c_alpha)
-            * np.pi
-            * np.sqrt(area)
-        )
-    )
-    total = sources.moment_n_m.sum() * NEWTON_METRE
-    frankel = (
-        total
-        * np.sqrt(area / radiating_area)
-        / (sources.stress_drop_bars * BAR_KM3 * area**1.5)
-    )
-    return moment, subfault_corner / np.sqrt(frankel)
+    share = area / area.sum()
+    moment = sources.moment_n_m * NEWTON_METRE
+    scale = corner_scale(sources.dip_deg, sources.rake_deg, c_alpha)
+    corner = c0 * sources.rupture_speed_km_s / (scale * np.pi * np.sqrt(area))
+    stress_moment = sources.stress_drop_bars * BAR_KM3 * area**1.5
+    frankel = moment.sum() * np.sqrt(share) / stress_moment
+    return moment / np.sqrt(share), corner / np.sqrt(frankel)
 
 
 # --- Path -----------------------------------------------------------------------------
@@ -153,13 +145,10 @@ def brune(sources: Sources, c0: float, c_alpha: float) -> tuple[np.ndarray, np.n
 
 def geodesic(sources: Sources, station: Station) -> tuple[np.ndarray, np.ndarray]:
     """Distance (km) and azimuth (radians) from each source to the station."""
-    longitude, latitude = sources.longitude_deg, sources.latitude_deg
-    azimuth, _, metres = WGS84.inv(
-        longitude,
-        latitude,
-        np.full_like(longitude, station.longitude_deg),
-        np.full_like(latitude, station.latitude_deg),
-    )
+    source = sources.longitude_deg, sources.latitude_deg
+    site = station.longitude_deg, station.latitude_deg
+    ends = np.broadcast_arrays(*source, *site)
+    azimuth, _, metres = WGS84.inv(ends[0], ends[1], ends[2], ends[3])
     return metres / 1000.0, np.radians(azimuth)
 
 
@@ -242,29 +231,21 @@ def radiation(sources: Sources, azimuth: np.ndarray, takeoff: np.ndarray) -> np.
     """
     node, weight = np.polynomial.legendre.leggauss(5)
     node, weight = CONE * node, weight / 2.0
-    strike, dip, rake = (
-        np.radians(angle)[:, None]
-        for angle in (sources.strike_deg, sources.dip_deg, sources.rake_deg)
-    )
+    angles = np.radians([sources.strike_deg, sources.dip_deg, sources.rake_deg])
+    strike, dip, rake = angles[..., None]
     ds, dd, dr = (grid.ravel() for grid in np.meshgrid(node, node, node))
     tensors = moment_tensor(strike + ds, dip + dd, rake + dr)
-    tensor_weight = np.einsum("i,j,k", weight, weight, weight).ravel()
-    mechanism = np.einsum(
-        "k,nki,nkj->nij", tensor_weight, tensors, tensors, optimize=True
-    )
+    cube = np.einsum("i,j,k", weight, weight, weight).ravel()
+    mechanism = np.einsum("k,nki,nkj->nij", cube, tensors, tensors, optimize=True)
 
     da, dt = (grid.ravel() for grid in np.meshgrid(node, node))
     az = azimuth[:, None] + da
     sv, sh = np.moveaxis(shear_projection(az, takeoff[:, None] + dt), -2, 0)
     cos, sin = np.cos(az)[..., None], np.sin(az)[..., None]
-    horizontals = np.stack([sv * sin + sh * cos, sv * cos - sh * sin], 1)
+    pair = np.stack([sv * sin + sh * cos, sv * cos - sh * sin], 1)
+    both = np.kron(weight, weight)
     square = np.einsum(
-        "k,ncki,nij,nckj->nc",
-        np.outer(weight, weight).ravel(),
-        horizontals,
-        mechanism,
-        horizontals,
-        optimize=True,
+        "k,ncki,nij,nckj->nc", both, pair, mechanism, pair, optimize=True
     )
 
     middle = (np.arange(24) + 0.5) / 24
@@ -293,11 +274,9 @@ def site_gain(
     density = layers.density_g_cm3[: source_layer + 1]
     time = np.append(layers.thickness_km[:source_layer] / speed[:-1], quarter.max())
     knots = np.append(0.0, np.cumsum(time))
-    mean_speed = (
-        np.interp(quarter, knots, np.append(0.0, np.cumsum(time * speed))) / quarter
-    )
-    mean_density = (
-        np.interp(quarter, knots, np.append(0.0, np.cumsum(time * density))) / quarter
+    mean_speed, mean_density = (
+        np.interp(quarter, knots, np.append(0.0, np.cumsum(time * value))) / quarter
+        for value in (speed, density)
     )
     return np.sqrt(speed[-1] * density[-1] / (mean_speed * mean_density))
 
@@ -305,12 +284,54 @@ def site_gain(
 # --- Synthesis ------------------------------------------------------------------------
 
 
-def window(time_s: np.ndarray, length_s: float) -> np.ndarray:
+def window(time_s: np.ndarray, length_s: float | np.ndarray) -> np.ndarray:
     """Saragoni & Hart (1974) envelope with unit energy, Boore (1983) eqs. 7 to 11."""
     b = -PEAK * math.log(END) / (1.0 + PEAK * (math.log(PEAK) - 1.0))
     c = b / (PEAK * length_s)
-    scale = math.sqrt((2.0 * c) ** (2.0 * b + 1.0) / math.gamma(2.0 * b + 1.0))
+    scale = np.sqrt((2.0 * c) ** (2.0 * b + 1.0) / math.gamma(2.0 * b + 1.0))
+    time_s = np.maximum(time_s, 0.0)
     return scale * time_s**b * np.exp(-c * time_s)
+
+
+def low_rank(
+    spectra: np.ndarray, coarse_hz: np.ndarray, frequency_hz: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Weights (source, k) and spectra (k, frequency) whose product is every spectrum.
+
+    The sources differ only in corner, attenuation and layer, so a few spectra span
+    thousands. Both sides are scaled to a unit mean square first, which makes the error
+    relative: a faint source is fitted as well as a strong one.
+    """
+    level = np.sqrt((spectra**2).mean(0))
+    size = np.sqrt(((spectra / level) ** 2).mean(1, keepdims=True))
+    left, value, right = np.linalg.svd(spectra / level / size, full_matrices=False)
+    rank = np.count_nonzero(value > TOLERANCE * value[0])
+    left, value, right = left[:, :rank], value[:rank], right[:rank]
+    # A singular vector's sign is arbitrary. Fixing it makes a seed give one record.
+    peak = np.abs(right).argmax(1)[:, None]
+    sign = np.sign(np.take_along_axis(right, peak, 1))
+    x, grid = np.log(np.maximum(frequency_hz, coarse_hz[0])), np.log(coarse_hz)
+    basis = np.stack([np.interp(x, grid, row) for row in right * sign])
+    basis *= np.exp(np.interp(x, grid, np.log(level)))
+    return size * left * value * sign.T, basis
+
+
+def modulated_noise(
+    covariance: np.ndarray, n_step: int, rng: np.random.Generator
+) -> np.ndarray:
+    """White Gaussian noise, (component, k, time), with a covariance that varies in time.
+
+    `covariance` is (node, component, k, k), at nodes `n_step` samples apart. Its square
+    root is interpolated between them.
+    """
+    value, vector = np.linalg.eigh(covariance)
+    root = vector * np.sqrt(np.maximum(value, 0.0))[..., None, :]
+    root = root @ np.swapaxes(vector, -1, -2)
+    n_node, n_component, k, _ = root.shape
+    white = rng.standard_normal((n_node - 1, n_component, n_step, k))
+    part = (np.arange(n_step) / n_step)[:, None]
+    noise = ((1.0 - part) * white) @ root[:-1] + (part * white) @ root[1:]
+    return noise.transpose(1, 3, 0, 2).reshape(n_component, k, -1)
 
 
 def simulate(
@@ -325,43 +346,55 @@ def simulate(
     c0: float = 2.1,
     c_alpha: float = 0.1,
 ) -> np.ndarray:
-    """One station's record, (component, time), starting at the rupture's origin time."""
+    """One station's record, (component, time), starting at the rupture's origin time.
+
+    Every source is independent windowed noise through its own filter, so their sum is a
+    Gaussian process. With each filter a mix of the same few, the noise into each of those
+    is known by its covariance at each time, and only that is drawn.
+    """
+    slipped = sources.moment_n_m > 0.0
+    sources = Sources(*(column[slipped] for column in vars(sources).values()))
     distance, azimuth = geodesic(sources, station)
     rays = trace(layers, sources.depth_km, distance)
-    pattern = radiation(sources, azimuth, rays.takeoff_rad)
-
     layer = layers.index(sources.depth_km)
     speed, density = layers.vs_km_s[layer], layers.density_g_cm3[layer]
     moment, corner = brune(sources, c0, c_alpha)
-    level = FREE_SURFACE * moment / (4.0 * np.pi * density * (speed * KM) ** 3)
-    level = level / (rays.length_km * KM)
+    spreading = 4.0 * np.pi * density * (speed * KM) ** 3 * rays.length_km * KM
+    amplitude = radiation(sources, azimuth, rays.takeoff_rad)
+    amplitude *= (FREE_SURFACE * moment / spreading)[:, None]
 
     slant = np.hypot(distance, sources.depth_km)
     length = WINDOW_FACTOR * (1.0 / corner + path_duration(slant))
     start = sources.rupture_time_s + rays.time_s - PEAK * length
+    n_record = round(duration_s / dt_s)
+    if start.min(initial=np.inf) >= duration_s:
+        return np.zeros((3, n_record))
 
     # The buffer starts early enough for windows that lead the origin time, and ends with
     # room for the filters to ring without wrapping round into the record.
-    n_record = round(duration_s / dt_s)
-    n_lead = math.ceil(max(0.0, -start.min()) / dt_s)
+    first = math.floor(start.min() / dt_s)
+    last = min(n_record, math.ceil((start + 2.0 * length).max() / dt_s))
+    n_lead = max(0, -first)
     n = 2 ** math.ceil(math.log2(n_lead + 1.1 * n_record))
-    clock = (np.arange(n_lead + n_record) - n_lead) * dt_s
-    frequency = np.fft.rfftfreq(n, dt_s)[1:]
-    path_frequency = frequency ** (1.0 - station.q_exponent)
-    gains = {k: site_gain(layers, k, frequency) for k in np.unique(layer)}
+    frequency = np.fft.rfftfreq(n, dt_s)
+    coarse = np.geomspace(frequency[1], frequency[-1], 300)
+    attenuated = np.pi * rays.t_star_s[:, None] * coarse ** (1.0 - station.q_exponent)
+    spectra = np.exp(-attenuated)
+    spectra /= 1.0 + (coarse / corner[:, None]) ** 2
+    for k in np.unique(layer):
+        spectra[layer == k] *= site_gain(layers, k, coarse)
+    weight, basis = low_rank(spectra, coarse, frequency)
 
-    spectrum = np.zeros((3, frequency.size), complex)
-    for i in np.flatnonzero((sources.moment_n_m > 0.0) & (start < duration_s)):
-        first, last = np.searchsorted(clock, [start[i], start[i] + 2.0 * length[i]])
-        envelope = window(clock[first:last] - start[i], length[i])
-        noise = np.zeros((3, n))
-        noise[:, first:last] = envelope * rng.standard_normal((3, last - first))
-        shape = level[i] / (1.0 + (frequency / corner[i]) ** 2) * gains[layer[i]]
-        shape *= np.exp(-np.pi * rays.t_star_s[i] * path_frequency)
-        spectrum += pattern[i, :, None] * shape * np.fft.rfft(noise)[:, 1:]
+    n_step = max(1, int(length.min() / WINDOW_STEPS / dt_s))
+    node = first + n_step * np.arange(math.ceil((last - first) / n_step) + 1)
+    power = window(node[:, None] * dt_s - start, length) ** 2
+    products = np.einsum("nc,nk,nl->nckl", amplitude**2, weight, weight)
+    covariance = np.tensordot(power, products, 1)
+    noise = np.zeros((3, len(basis), n))
+    drawn = modulated_noise(covariance, n_step, rng)[..., : last - first]
+    noise[..., n_lead + first : n_lead + last] = drawn
 
-    spectrum *= (2.0 * np.pi * frequency) ** 2 * np.exp(
-        -np.pi * station.kappa_s * frequency
-    )
-    record = np.fft.irfft(np.pad(spectrum, ((0, 0), (1, 0))), n) / math.sqrt(dt_s)
+    spectrum = (basis * np.fft.rfft(noise)).sum(1) * (2.0 * np.pi * frequency) ** 2
+    spectrum *= np.exp(-np.pi * station.kappa_s * frequency)
+    record = np.fft.irfft(spectrum, n) / math.sqrt(dt_s)
     return record[:, n_lead : n_lead + n_record]

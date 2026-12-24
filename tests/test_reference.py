@@ -303,6 +303,79 @@ def test_the_mean_power_spectrum_is_the_model() -> None:
         np.testing.assert_allclose(ratio, 1.0, atol=0.05, err_msg=f"{low}-{high} Hz")
 
 
+def test_sources_add_in_power() -> None:
+    # Each source alone, with the moment and stress that give it its share of the spectrum
+    # of the whole. They differ in range, depth, size, corner and time.
+    moment = np.array([1.0, 3.0, 0.5, 2.0]) * 1e17
+    area = np.array([4.0, 1.0, 4.0, 2.0])
+    whole = {
+        "longitude_deg": np.array([172.0, 172.1, 171.6, 171.0]),
+        "depth_km": np.array([3.0, 10.0, 6.0, 20.0]),
+        "rake_deg": np.array([0.0, 90.0, 120.0, 180.0]),
+        "rupture_time_s": np.array([0.0, 2.0, 9.0, 1.0]),
+        "stress_drop_bars": np.array([50.0, 80.0, 30.0, 50.0]),
+        "area_km2": area,
+        "moment_n_m": moment,
+    }
+    share = area / area.sum()
+    alone = whole | {
+        "moment_n_m": moment / np.sqrt(share),
+        "stress_drop_bars": whole["stress_drop_bars"] * (moment / share / moment.sum()),
+    }
+
+    def power(rupture: hf.Sources, seeds: range) -> np.ndarray:
+        """Mean energy by component, 5 s of time, and band: below 2, 2-10, 10-50 Hz."""
+        records = np.stack([simulate(rupture, seed) for seed in seeds])
+        pieces = np.fft.rfft(records.reshape(len(seeds), 3, 8, 500))
+        energy = np.square(np.abs(pieces)).mean(axis=0)
+        return np.add.reduceat(energy, [0, 10, 50], axis=-1)
+
+    parts = [
+        power(sources(1, **{k: v[i] for k, v in alone.items()}), range(400))
+        for i in range(4)
+    ]
+    total = power(sources(4, **whole), range(1000, 1400))
+    expected = np.sum(parts, axis=0)
+    loud = expected > 0.01 * expected.max(axis=1, keepdims=True)
+    np.testing.assert_allclose(total[loud], expected[loud], rtol=0.15)
+    np.testing.assert_allclose(total.sum(1), expected.sum(1), rtol=0.05)
+
+
+def test_a_few_spectra_stand_for_every_source() -> None:
+    rng = np.random.default_rng(0)
+    corner, t_star = rng.uniform(0.1, 3.0, (500, 1)), rng.uniform(0.01, 1.5, (500, 1))
+
+    def spectra(frequency: np.ndarray) -> np.ndarray:
+        return np.exp(-np.pi * t_star * frequency**0.4) / (
+            1 + (frequency / corner) ** 2
+        )
+
+    coarse, fine = np.geomspace(0.01, 50.0, 300), np.linspace(0.01, 50.0, 5000)
+    weight, basis = hf.low_rank(spectra(coarse), coarse, fine)
+    assert len(basis) < 20
+    # Against a typical source, so the bound holds where a spectrum is far below it.
+    typical = np.sqrt(np.square(spectra(fine)).mean(axis=0))
+    np.testing.assert_allclose(
+        weight @ basis / typical, spectra(fine) / typical, rtol=2e-3, atol=2e-3
+    )
+
+
+def test_modulated_noise_has_the_covariance_asked_for() -> None:
+    # From one correlated pair to another: the square root is halfway at the middle.
+    first = np.array([[2.0, 1.0], [1.0, 1.0]])
+    last = np.array([[0.5, -0.4], [-0.4, 1.0]])
+    n_step, draws = 4, 40_000
+    nodes = np.stack([np.array([first @ first] * draws), [last @ last] * draws])
+    noise = hf.modulated_noise(nodes, n_step, np.random.default_rng(0))
+    assert noise.shape == (draws, 2, n_step)
+    for step, root in ((0, first), (2, (first + last) / 2)):
+        got = np.cov(noise[..., step].T)
+        # `root` is only its own covariance's symmetric root if it is positive definite.
+        np.testing.assert_allclose(got, root @ root, atol=0.12)
+    across = np.corrcoef(noise[:, 0, 0], noise[:, 0, 1])[0, 1]
+    assert abs(across) < 0.02
+
+
 def test_energy_arrives_with_the_wave_and_lasts_as_long_as_the_window() -> None:
     # The window starts a fifth of its length T before the wave arrives. Its square is a
     # gamma distribution, with b = 1.253 in t^b, and so a mean of 0.2 T (2b + 1) / 2b.

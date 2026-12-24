@@ -1,7 +1,7 @@
 # Bringing the high-frequency code down
 
-`reference/hf.py` is the whole method in under 400 lines of numpy. This plan makes it the
-package, moves one loop to Rust, and deletes the port.
+`reference/hf.py` is the whole method in 400 lines of numpy. This plan makes it the package
+and deletes the port. It proposes shipping no Rust: see "Speed".
 
 ## Where we are
 
@@ -11,7 +11,7 @@ package, moves one loop to Rust, and deletes the port.
 | Rust tests and benches | 3,490 |
 | `src-rust` bindings | 630 |
 | `hf_simulation` | 900 |
-| `reference/hf.py` | 355 |
+| `reference/hf.py` | 400 |
 
 The port kept the Fortran's structure so its output could be checked sample by sample. That
 job is done. What remains is the cost: draw order, `f32` summation order and transform
@@ -24,14 +24,14 @@ measures: PGA, PGV, Arias, Ds5-95, FAS bands to 40 Hz, and pSA from 0.05 to 2 s.
 
 | case | seeds | FAS above 1 Hz, largest difference | PGA, largest |
 |---|---|---|---|
-| Mw 5.0, 20 km | 1000 | 1.7% | 1.3% |
-| Mw 6.5, 40 km | 1000 | 1.2% | 1.7% |
-| Mw 6.5, above the fault | 600 | 1.6% | 0.7% |
-| two planes, 180 km | 300 | 1.6% | 1.8% |
-| Alpine, 2,827 sources | 16 | 2.8% (noise about 2.5%) | 8.8% (noise about 5%) |
+| Mw 5.0, 20 km | 1000 | 1.2% | 0.8% |
+| Mw 6.5, 40 km | 600 | 1.9% | 0.7% |
+| Mw 6.5, above the fault | 400 | 1.5% | 0.6% |
+| two planes, 180 km | 600 | 1.1% | 1.4% |
+| Alpine, 2,827 sources | 24 | 3.2% (noise 1.1%) | 7.0% (noise 3.5%) |
 
-Two small differences are probably real. Ds5-95 is 0.3-1.5% shorter in every case with
-enough seeds, and some measures below 0.5 Hz are about 3% higher.
+Two small differences are probably real. Ds5-95 is 0.2-1.9% shorter in every case, and the
+two-plane case is 3-5% higher at 0.1-0.2 Hz, far below where the low frequencies take over.
 
 Not tested: correlation between frequencies or stations, `vs_moho` truncation, and a real multi-segment
 rupture.
@@ -43,12 +43,32 @@ rupture speed and stress drop, one row each. There are no segments, grid orders 
 hypocentre offsets in the core. Planes and stoch files become tables in an adapter. Fault
 roughness, or a mechanism that varies over the fault, is then only different numbers.
 
-**Everything up to synthesis is array maths. Synthesis is one loop.**
+**Everything is array maths, with one row per source and no loop over them.**
 
     sources, layers, station
-      -> rays, radiation, corner, duration      numpy, one row per source
-      -> windowed noise x spectrum, summed      Rust, one loop
+      -> rays, radiation, corner, duration      one row per source
+      -> a few shared spectra, and the covariance of the noise into each over time
       -> record (component, time)
+
+### Synthesis without the loop
+
+The obvious synthesis draws windowed noise for each source, filters it, and adds it up. That
+is one transform per source, and it is where both codes spent their time. But the sum of
+independent Gaussian processes is Gaussian, so only its covariance matters:
+
+1. The sources' spectra differ only in corner, t* and layer. An SVD finds 6 to 14 spectra
+   `B_k` that make up all of them, `A_i(f) = sum_k c_ik B_k(f)`, for 9 to 2,827 sources.
+2. The noise into each `B_k` is white, with covariance `C(t) = sum_i R_i^2 w_i(t)^2 c_i c_i^T`
+   between them. `w_i` is source i's window and `R_i` its amplitude.
+3. Draw that noise, filter each part by its `B_k`, and add. It takes one transform per `B_k`.
+
+This is the same random process, not a cheaper model. Two numbers set the error, measured
+against the exact expected power at each time and frequency. With `TOLERANCE` at 1e-4 the
+spectra are right to about 0.2%. With `WINDOW_STEPS` at 100 the power is right to 0.6%
+wherever it is above a tenth of its peak, and to 1.3% above a hundredth.
+
+What is lost: a source has no noise stream of its own. Changing one source changes the whole
+realisation slightly for the same seed, though not its statistics.
 
 ### What each generalisation replaces
 
@@ -59,8 +79,9 @@ roughness, or a mechanism that varies over the fault, is then only different num
 | Cagniard path, branch cuts, bisection, traversal counts, air layer, interface nudges | Newton's method on a concave function | Same stationary ray. It converges without a bracket |
 | 10,000 random draws per source for the horizontals' radiation | A quadratic form in the moment tensor | It is the average those draws estimate |
 | Constants 0.63 and 0.71 | Nothing | They cancelled |
-| Site table on 20 frequencies, then interpolated | The same integral at every frequency | The table approximated it |
-| Transform ladder, plan cache, shortened-window correction, placement, end taper | One buffer per record, summed in the frequency domain, one inverse transform | Noise past the record's end is never made |
+| Site table on 20 frequencies, then interpolated | The same integral at 300 frequencies | A finer table of the same thing |
+| One noise window and transform per source | The covariance of their sum | Independent Gaussian processes add to a Gaussian process |
+| Transform ladder, plan cache, shortened-window correction, placement, end taper | One buffer per record | Noise past the record's end is never made |
 | `geographiclib-rs` | `pyproj.Geod` | The same algorithm, and the workflow already installs pyproj |
 | Rupture-velocity bands and overrides per segment | `rupture_speed_km_s` per source | The taper is one `np.interp` over depth |
 | Five numbered duration models | A `PathDuration` table | They were all piecewise linear |
@@ -79,18 +100,37 @@ sum to the whole moment. G&P's `N` would suit a coherent sum. The document shoul
 - `Census` and `Clipping`: computed for every station and never exposed to Python.
 - The `WESTERN_US` and `EASTERN_NORTH_AMERICA` durations: hand-adjusted, no source.
 
-## Where Rust earns its place
+## Speed
 
-On the Alpine rupture at dt 0.01 s, one station takes 6.0 s in numpy and 3.5 s in today's
-Rust. Tracing and radiation are 0.27 s of the numpy time. Nearly all the rest is the loop in
-`simulate`, so that loop is the only kernel, stateless like those in `rupture_generator`:
+Milliseconds of wall time per station at dt 0.01 s, on a 6-core i5-12400F, with BLAS held to
+one thread:
 
-    synthesise(start_s, window_s, level, corner_hz, t_star_s, radiation, gain_index, gains,
-               path_frequency, kappa_s, dt_s, n_lead, n_record, seed) -> (3, n_record)
+| case | sources | Rust, 1 thread | numpy, 1 thread | Rust, 6 threads | numpy, 6 threads | numpy, 6 processes |
+|---|---|---|---|---|---|---|
+| Mw 5.0 | 9 | 1.8 | 6.0 | 0.38 | 2.75 | 1.13 |
+| Mw 6.5 | 126 | 44 | 30 | 7.9 | 7.8 | 7.6 |
+| two planes | 208 | 121 | 53 | 21 | 14 | |
+| Alpine | 2,827 | 3,580 | 408 | 633 | 131 | 130 |
 
-Each source draws from its own stream, keyed by station seed and row. A source that misses
-the record can then be skipped without moving the others. The kernel may use shorter
-transforms per source if that is faster, as a private choice tested against numpy.
+Rust does a transform per source and numpy does not, so large ruptures gain most and very
+small ones lose. For a Mw 5 event the loss is 2.4 ms a station on six threads, or 24 s over
+10,000 stations. Processes cut it to 0.8 ms.
+
+**Against the server.** The costliest `hf_sim` job in the unified validation is 2013p613797
+(Mw 6.6). It took 1,138 s on 4 Cascade cores. Its domain holds 49,318 stations of the workflow's site
+table, which makes 92 core-ms a station. A plane of the same size and magnitude with made-up
+slip, at a sample of those stations, takes 78 core-ms here in Rust and 43 in numpy. That job
+should take a little over half as long. Nothing has been timed on Cascade itself.
+
+**So no Rust, unless small events matter more than this suggests.** Without it there is no
+compiler, no wheels per platform and no second language to read. If it is ever wanted,
+`modulated_noise` is the kernel to write, stateless like those in `rupture_generator`.
+
+For production:
+
+- `hf-sim` must hold BLAS to one thread per worker, or the workers compete for cores.
+- One Alpine station needs 0.6 GB at its peak, nearly all in `radiation`. With many workers,
+  that function should take the sources in batches. It is also over half of Alpine's time.
 
 ## Target layout
 
@@ -99,12 +139,11 @@ transforms per source if that is faster, as a private choice tested against nump
       medium.py      Layers, geodesic, trace, site_gain
       radiation.py   moment tensors and the conical average
       duration.py    PathDuration and the published tables
+      synthesis.py   window, low_rank, modulated_noise
       simulate.py    simulate, station seeds
-      _kernels.pyi
-    crates/kernels/  synthesise
     tests/
 
-Budget: 500 lines of Python, 300 of Rust, and tests smaller than the two together.
+Budget: 550 lines of Python, and tests no larger.
 
 ## Getting there
 
@@ -118,9 +157,8 @@ once.
    changes.
 2. **Make it the package.** Split `hf.py` into the layout above, add the plane adapter and
    validation at the boundary, expose it beside the old API, and add `pyproj` to its dependencies.
-3. **Add the kernel.** Same inputs and the same statistics as the numpy loop, which stays as
-   the test oracle. Gate: no slower than today on the Alpine case, with the target of beating
-   it. If it can't, find out why before going on.
+3. **Make it fast.** Done in the reference, by the synthesis above, with no kernel. Still to
+   do in the package: batch `radiation`, and choose threads or processes in `hf-sim`.
 4. **Switch the workflow.** `hf-sim` builds a `Sources` table. Run old and new over the
    validation events and compare residuals, including the correlation between stations.
    Gate: within the 2% band, apart from the changes decided below.
