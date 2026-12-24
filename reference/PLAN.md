@@ -111,6 +111,7 @@ one thread:
 | Mw 6.5 | 126 | 42 | 24 | 7.7 | 6.9 |
 | two planes | 208 | 116 | 44 | 21 | 11 |
 | Alpine | 2,827 | 3,400 | 230 | 630 | 67 |
+
 Rust does a transform per source and numpy does not, so large ruptures gain most and very
 small ones lose. For a Mw 5 event the loss is 2.4 ms a station on six threads, or 24 s over
 10,000 stations. Processes cut it to 0.8 ms.
