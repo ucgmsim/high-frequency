@@ -1,4 +1,4 @@
-"""The rupture: a table of point sources, and the spectrum each one radiates."""
+"""The rupture as point sources, and the spectrum of each source."""
 
 import dataclasses
 from collections.abc import Sequence
@@ -29,10 +29,9 @@ BOUNDS = {
 
 @dataclasses.dataclass(frozen=True)
 class Sources:
-    """The rupture as point sources: one entry of each array per source, in any order.
+    """The rupture as a table of point sources.
 
-    The fields are broadcast against each other and flattened, so a value every source
-    shares can be a scalar, and a gridded fault can be passed as grids.
+    The fields broadcast together. Thus a field can be a scalar or a grid.
 
     Parameters
     ----------
@@ -43,19 +42,19 @@ class Sources:
     depth_km : np.ndarray
         Depth, positive down.
     area_km2 : np.ndarray
-        The part of the fault each source stands for. Areas may differ.
+        Fault area of each source.
     strike_deg : np.ndarray
         Strike, clockwise from true north.
     dip_deg : np.ndarray
-        Dip from horizontal.
+        Dip from the horizontal.
     rake_deg : np.ndarray
         Rake.
     moment_n_m : np.ndarray
-        Seismic moment. A source may have none.
+        Seismic moment. Zero is permitted.
     rupture_time_s : np.ndarray
-        When each source ruptures, after the origin time.
+        Time from the origin time to the rupture of each source.
     rupture_speed_fraction : np.ndarray
-        Rupture speed over the local shear-wave speed. See `rupture_speed_fraction`.
+        Rupture speed / local shear-wave speed. See `rupture_speed_fraction`.
     stress_drop_bars : np.ndarray
         Brune stress parameter.
     """
@@ -73,7 +72,7 @@ class Sources:
     stress_drop_bars: np.ndarray
 
     def __post_init__(self) -> None:
-        """Broadcast, flatten and check the fields."""
+        """Broadcast and flatten the fields, and make sure that they are correct."""
         columns = {
             name: checked(name, values, **BOUNDS.get(name, {}))
             for name, values in vars(self).items()
@@ -84,33 +83,33 @@ class Sources:
             object.__setattr__(self, name, column.ravel())
 
     def where(self, keep: np.ndarray) -> Self:
-        """Select sources.
+        """Keep only some of the sources.
 
         Parameters
         ----------
         keep : np.ndarray
-            Which sources to keep, as a mask or as indices.
+            Mask or indices of the sources to keep.
 
         Returns
         -------
         Self
-            Those sources.
+            The sources that remain.
         """
         return type(self)(*(column[keep] for column in vars(self).values()))
 
 
 def concatenate(parts: Sequence[Sources]) -> Sources:
-    """Join the planes of a rupture into one table.
+    """Put the planes of a rupture into one table.
 
     Parameters
     ----------
     parts : Sequence of Sources
-        The planes, in any order.
+        The planes, in any sequence.
 
     Returns
     -------
     Sources
-        Every source of every plane.
+        All sources of all planes.
     """
     columns = zip(*(vars(part).values() for part in parts), strict=True)
     return Sources(*(np.concatenate(column) for column in columns))
@@ -127,35 +126,35 @@ def plane_centres(
     cell_width_km: float,
     shape: tuple[int, int],
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Divide a dipping plane into a grid, and return the middle of each cell.
+    """Divide a plane into cells and find the centre of each cell.
 
     Parameters
     ----------
     longitude_deg : float
-        Longitude of the middle of the plane's top edge.
+        Longitude of the centre of the top edge.
     latitude_deg : float
-        Latitude of the middle of the plane's top edge.
+        Latitude of the centre of the top edge.
     strike_deg : float
-        Strike, clockwise from true north. The plane dips to the right of it.
+        Strike, clockwise from true north. The plane dips to the right of the strike.
     dip_deg : float
-        Dip from horizontal.
+        Dip from the horizontal.
     top_depth_km : float
         Depth of the top edge.
     cell_length_km : float
-        Length of a cell along strike.
+        Cell length along strike.
     cell_width_km : float
-        Width of a cell down dip.
+        Cell width down dip.
     shape : tuple of int
-        Number of cells down dip, and along strike.
+        Number of cells down dip and along strike.
 
     Returns
     -------
     longitude_deg : np.ndarray
-        Longitudes, indexed down dip and then along strike.
+        Longitudes, (down dip, along strike).
     latitude_deg : np.ndarray
-        Latitudes, likewise.
+        Latitudes, with the same shape.
     depth_km : np.ndarray
-        Depths, likewise.
+        Depths, with the same shape.
     """
     row, column = np.indices(shape) + 0.5
     along = (column - shape[1] / 2) * cell_length_km
@@ -181,34 +180,36 @@ def rupture_speed_fraction(
     deep: float = 0.6,
     sigma: float = 0.1,
 ) -> np.ndarray:
-    """Rupture speed over the local shear-wave speed, slower in two weak zones.
+    """Calculate rupture speed / local shear-wave speed, Graves & Pitarka (2010, 2015).
 
-    Graves & Pitarka (2010, 2015). The deep zone starts at 15 km, or at the hypocentre if
-    that is deeper. Draw the scatter once for an event, not once for each station.
+    Rupture is slower in a shallow zone and a deep zone. The deep zone starts at 15 km,
+    or at the hypocentre if that is deeper. Call this function one time for each event,
+    not for each station.
 
     Parameters
     ----------
     depth_km : np.ndarray
         Depth of each source.
     hypocentre_depth_km : float
-        Depth of the hypocentre, or of the deepest one if there are several.
+        Depth of the deepest hypocentre.
     rng : np.random.Generator
-        Source of the scatter.
+        Random generator for the scatter.
     fraction : float, optional
-        The fraction between the weak zones. Default 0.8, as published.
+        Value between the two zones. Default: 0.8, the published value.
     shallow : float, optional
-        Factor on it in the shallow zone. Default 0.6, New Zealand's calibrated value.
-        The published value is 0.7.
+        Multiplier in the shallow zone. Default: 0.6, the New Zealand value. The
+        published value is 0.7.
     deep : float, optional
-        Factor on it in the deep zone. Default 0.6, as production uses. The published
+        Multiplier in the deep zone. Default: 0.6, the production value. The published
         value is 0.7.
     sigma : float, optional
-        Log-normal scatter between sources, or 0 for none. Default 0.1, as production uses.
+        Log-normal scatter between sources. Default: 0.1, the production value.
+        Zero gives no scatter.
 
     Returns
     -------
     np.ndarray
-        The fraction at each source.
+        The value at each source.
     """
     lower = max(0.0, hypocentre_depth_km - DEEP_KM[0])
     knots = [*SHALLOW_KM, DEEP_KM[0] + lower, DEEP_KM[1] + lower]
@@ -220,7 +221,9 @@ def rupture_speed_fraction(
 def corner_scale(
     dip_deg: np.ndarray, rake_deg: np.ndarray, c_alpha: float
 ) -> np.ndarray:
-    """Scale the corner by mechanism: shallow-dipping thrusts have higher corners.
+    """Calculate alpha_T, which divides the corner frequency, G&P (2015) eq. 3.
+
+    It increases the corner frequency of reverse faults with a small dip.
 
     Parameters
     ----------
@@ -229,12 +232,12 @@ def corner_scale(
     rake_deg : np.ndarray
         Rakes.
     c_alpha : float
-        Strength of the effect.
+        Size of the effect.
 
     Returns
     -------
     np.ndarray
-        The factor that divides the corner, alpha_T in Graves & Pitarka (2015) eq. 3.
+        The divisor for each source.
     """
     dip = np.clip((90.0 - dip_deg) / 45.0, 0.0, 1.0)
     rake = np.clip(1.0 - np.abs((rake_deg + 180.0) % 360.0 - 270.0) / 90.0, 0.0, 1.0)
@@ -244,13 +247,11 @@ def corner_scale(
 def brune(
     sources: Sources, shear_speed_km_s: np.ndarray, c0: float, c_alpha: float
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Find the Brune spectrum of each source.
+    """Calculate the Brune spectrum of each source.
 
-    G&P (2010) eq. 12 multiplies a subfault's spectrum by Frankel's factor. The product is
-    one Brune spectrum, which two limits fix. At long periods the sources add in
-    quadrature, since their phases are independent, so moment m_i counts as
-    m_i sqrt(A / a_i): N equal sources then sum to the whole moment. At short periods the
-    level is stress * a^(3/2) * f_ci^2, scaled by slip over mean slip.
+    This spectrum includes Frankel's factor, G&P (2010) eq. 12. The sources have
+    independent phases, so their power adds. Thus the long-period level is m_i sqrt(A /
+    a_i), for moment m_i, source area a_i and total area A.
 
     Parameters
     ----------
@@ -261,14 +262,14 @@ def brune(
     c0 : float
         Corner-frequency constant, G&P (2010) eq. 13.
     c_alpha : float
-        Strength of the mechanism's effect on the corner.
+        Effect of the mechanism on the corner frequency.
 
     Returns
     -------
     moment : np.ndarray
-        Long-period level, as a moment in dyn cm.
+        Long-period level, in dyn cm.
     corner : np.ndarray
-        Corner frequency in Hz.
+        Corner frequency, in Hz.
     """
     area = sources.area_km2
     share = area / area.sum()

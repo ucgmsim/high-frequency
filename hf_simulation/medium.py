@@ -1,4 +1,4 @@
-"""The ground between the rupture and a station: rays, attenuation and site gain."""
+"""Rays, attenuation and site gain between the rupture and a station."""
 
 import dataclasses
 
@@ -10,18 +10,20 @@ from hf_simulation.sources import WGS84, Sources
 
 @dataclasses.dataclass(frozen=True)
 class Layers:
-    """A 1-D medium, from the surface down. The last layer is a half-space.
+    """A 1-D model of the ground, from the surface down.
+
+    The last layer is a half-space.
 
     Parameters
     ----------
     thickness_km : np.ndarray
-        Thickness of each layer. The last is unused, and can be anything.
+        Thickness of each layer. The model ignores the last value.
     vs_km_s : np.ndarray
         Shear-wave speed.
     density_g_cm3 : np.ndarray
         Density.
     qs : np.ndarray
-        Shear-wave quality factor at 1 Hz, Q0 in Q(f) = Q0 f^x.
+        Shear-wave quality factor Q0, in Q(f) = Q0 f^x.
     """
 
     thickness_km: np.ndarray
@@ -30,7 +32,7 @@ class Layers:
     qs: np.ndarray
 
     def __post_init__(self) -> None:
-        """Check the layers, and make the half-space's thickness infinite."""
+        """Make sure that the layers are correct, and make the half-space infinite."""
         thickness = np.array(self.thickness_km, dtype=float)
         checked("thickness_km", thickness[:-1], above=0.0)
         thickness[-1:] = np.inf
@@ -48,7 +50,7 @@ class Layers:
         return np.concatenate([[0.0], np.cumsum(self.thickness_km[:-1])])
 
     def index(self, depth_km: np.ndarray) -> np.ndarray:
-        """Find the layer each depth lies in.
+        """Find the layer that contains each depth.
 
         Parameters
         ----------
@@ -58,15 +60,14 @@ class Layers:
         Returns
         -------
         np.ndarray
-            Layer indices. A depth on an interface belongs to the layer above it, which is
-            the one a ray going up leaves through.
+            Index of each layer. At an interface, this is the layer above.
         """
         return np.searchsorted(self.top_km, depth_km, side="left") - 1
 
 
 @dataclasses.dataclass(frozen=True)
 class Station:
-    """A receiver at the surface, with the attenuation that varies from site to site.
+    """A station at the surface, with its attenuation.
 
     Parameters
     ----------
@@ -75,10 +76,10 @@ class Station:
     latitude_deg : float
         WGS84 latitude.
     kappa_s : float
-        Near-surface attenuation, Anderson & Hough (1984). New Zealand production uses
-        0.045 s.
+        Near-surface attenuation, Anderson & Hough (1984). The New Zealand production
+        value is 0.045 s.
     q_exponent : float
-        The x in Q(f) = Q0 f^x. New Zealand production uses 0.6.
+        Exponent x in Q(f) = Q0 f^x. The New Zealand production value is 0.6.
     """
 
     longitude_deg: float
@@ -87,7 +88,7 @@ class Station:
     q_exponent: float
 
     def __post_init__(self) -> None:
-        """Check the values."""
+        """Make sure that the values are correct."""
         checked("longitude_deg", self.longitude_deg)
         checked("latitude_deg", self.latitude_deg, least=-90.0, most=90.0)
         checked("q_exponent", self.q_exponent)
@@ -101,13 +102,13 @@ class Rays:
     Parameters
     ----------
     length_km : np.ndarray
-        Length along the ray.
+        Length of the ray.
     time_s : np.ndarray
         Travel time.
     t_star_s : np.ndarray
-        Travel time over quality factor, summed over the layers.
+        Sum of travel time / quality factor for all layers.
     takeoff_rad : np.ndarray
-        Angle the ray leaves at, from straight down.
+        Angle between the ray and the downward vertical, at the source.
     """
 
     length_km: np.ndarray
@@ -117,19 +118,19 @@ class Rays:
 
 
 def geodesic(sources: Sources, station: Station) -> tuple[np.ndarray, np.ndarray]:
-    """Measure the way from each source to the station.
+    """Calculate the distance and azimuth from each source to the station.
 
     Parameters
     ----------
     sources : Sources
         The rupture.
     station : Station
-        The receiver.
+        The station.
 
     Returns
     -------
     distance : np.ndarray
-        Distance over the ground, in km.
+        Distance along the surface, in km.
     azimuth : np.ndarray
         Azimuth at the source, in radians clockwise from north.
     """
@@ -144,21 +145,19 @@ def geodesic(sources: Sources, station: Station) -> tuple[np.ndarray, np.ndarray
 
 
 def trace(layers: Layers, depth_km: np.ndarray, range_km: np.ndarray) -> Rays:
-    """Shoot the direct shear-wave ray from each source to the surface.
+    """Find the direct shear-wave ray from each source to the surface.
 
-    The unknown is q, the tangent of the ray's angle in the fastest layer it crosses. In
-    a layer slower by a ratio r the tangent is r q / sqrt(1 + (1 - r^2) q^2), so the range
-    is increasing and concave in q. Newton's method started left of the root climbs to it
-    without overshooting, and no layer can ever be post-critical.
+    The unknown is the tangent of the ray angle in the fastest layer. Range is a concave
+    function of this tangent, so Newton's method always converges from below.
 
     Parameters
     ----------
     layers : Layers
-        The medium.
+        The layers of the ground.
     depth_km : np.ndarray
         Depth of each source.
     range_km : np.ndarray
-        Distance over the ground from each source to the receiver.
+        Distance along the surface from each source to the station.
 
     Returns
     -------
@@ -190,24 +189,21 @@ def trace(layers: Layers, depth_km: np.ndarray, range_km: np.ndarray) -> Rays:
 
 
 def site_gain(layers: Layers, bottom: int, frequency_hz: np.ndarray) -> np.ndarray:
-    """Amplify a wave on its way up from a source's layer to the surface.
-
-    Boore & Joyner (1997): the impedance contrast between the source and the average over
-    the depth an S wave covers in a quarter period. The source's layer runs on for ever.
+    """Calculate the quarter-wavelength site gain, Boore & Joyner (1997).
 
     Parameters
     ----------
     layers : Layers
-        The medium.
+        The layers of the ground.
     bottom : int
-        Index of the source's layer.
+        Index of the layer that contains the source. This layer has no lower limit.
     frequency_hz : np.ndarray
-        Frequencies, none of them zero.
+        Frequencies. Zero is not permitted.
 
     Returns
     -------
     np.ndarray
-        Amplification at each frequency.
+        Gain at each frequency.
     """
     quarter = 0.25 / frequency_hz
     speed = layers.vs_km_s[: bottom + 1]

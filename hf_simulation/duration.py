@@ -1,4 +1,4 @@
-"""How much longer shaking lasts with distance."""
+"""The effect of distance on duration."""
 
 import dataclasses
 
@@ -9,16 +9,16 @@ from hf_simulation._checks import checked
 
 @dataclasses.dataclass(frozen=True)
 class PathDuration:
-    """Duration the path adds: linear between knots, with a constant slope past the last.
+    """The duration that the path adds, as a piecewise-linear table.
 
     Parameters
     ----------
     distance_km : tuple of float
-        The knots, increasing from zero.
+        Distances in the table. They start at zero and increase.
     duration_s : tuple of float
-        Duration at each knot.
+        Duration at each distance.
     tail_s_km : float
-        Slope past the last knot.
+        Slope after the last distance.
     """
 
     distance_km: tuple[float, ...]
@@ -26,7 +26,7 @@ class PathDuration:
     tail_s_km: float
 
     def __post_init__(self) -> None:
-        """Check that the table is one `np.interp` can read."""
+        """Make sure that the table is correct."""
         checked("distance_km", self.distance_km)
         checked("duration_s", self.duration_s, least=0.0)
         checked("tail_s_km", self.tail_s_km, least=0.0)
@@ -36,7 +36,7 @@ class PathDuration:
             raise ValueError("distance_km must increase from zero")
 
     def __call__(self, distance_km: np.ndarray) -> np.ndarray:
-        """Evaluate the table.
+        """Interpolate the table.
 
         Parameters
         ----------
@@ -54,16 +54,16 @@ class PathDuration:
 
 
 GRAVES_PITARKA_2010 = PathDuration((0.0,), (0.0,), 0.063)
-"""Graves & Pitarka (2010) eq. 17."""
+"""Graves & Pitarka (2010), eq. 17."""
 
 BOORE_THOMPSON_2014 = PathDuration(
     (0.0, 7.0, 45.0, 125.0, 175.0, 270.0), (0.0, 2.4, 8.4, 10.9, 17.4, 34.2), 0.156
 )
-"""Boore & Thompson (2014) table 1, for active crustal regions."""
+"""Boore & Thompson (2014), table 1. For active crustal regions."""
 
 BOORE_THOMPSON_2015 = PathDuration(
     (0.0, 15.0, 35.0, 50.0, 125.0, 200.0, 392.0, 600.0),
     (0.0, 2.6, 17.5, 25.1, 25.1, 28.5, 46.0, 69.1),
     0.111,
 )
-"""Boore & Thompson (2015), for stable continental regions."""
+"""Boore & Thompson (2015). For stable continental regions."""

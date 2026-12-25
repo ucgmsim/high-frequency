@@ -1,12 +1,12 @@
 """Stochastic high-frequency ground motion from a finite fault.
 
-A rupture is a table of point sources. Each radiates noise shaped by its own spectrum, path
-and duration, and a station records their sum. The method is Graves & Pitarka (2010, 2015),
-built on Boore (1983); PHYSICS.md explains it.
+The rupture is a table of point sources. Each source radiates noise, and the record at a
+station is the sum. The method is that of Graves & Pitarka (2010, 2015) and Boore (1983).
+See PHYSICS.md.
 
 Examples
 --------
-A magnitude 6 fault of 5 by 6 cells, recorded at one station:
+Simulate a magnitude 6 rupture of 5 by 6 cells at one station:
 
 >>> import numpy as np
 >>> import hf_simulation as hf

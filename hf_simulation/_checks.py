@@ -1,4 +1,4 @@
-"""Checks on the numbers that come in."""
+"""Input checks."""
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -12,25 +12,25 @@ def checked(
     least: float = -np.inf,
     most: float = np.inf,
 ) -> np.ndarray:
-    """Refuse values that are not finite, or are out of bounds.
+    """Raise an error for values that are not finite or not in the limits.
 
     Parameters
     ----------
     name : str
-        What to call the values in the error.
+        Name of the values, for the error message.
     values : ArrayLike
-        The values.
+        Values to check.
     above : float, optional
-        Bound they must exceed. Default none.
+        Exclusive lower limit. Default: no limit.
     least : float, optional
-        Smallest value allowed. Default none.
+        Lower limit. Default: no limit.
     most : float, optional
-        Largest value allowed. Default none.
+        Upper limit. Default: no limit.
 
     Returns
     -------
     np.ndarray
-        The values, as floats.
+        The values as floats.
     """
     array = np.asarray(values, dtype=float)
     good = np.isfinite(array) & (array > above) & (array >= least) & (array <= most)

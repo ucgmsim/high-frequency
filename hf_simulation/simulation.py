@@ -1,4 +1,4 @@
-"""The simulation: one station's record of a whole rupture."""
+"""The simulation of the record at one station."""
 
 import hashlib
 import math
@@ -14,7 +14,7 @@ from hf_simulation.sources import Sources, brune
 from hf_simulation.synthesis import PEAK, fast_length, low_rank, modulated_noise, window
 
 COMPONENTS = ("090", "000", "ver")
-"""The components of a record, in order: east, north and vertical."""
+"""The components of a record: east, north and vertical."""
 
 KM = 1.0e5  # cm
 FREE_SURFACE = 2.0
@@ -23,22 +23,21 @@ WINDOW_STEPS = 100  # times the noise's covariance is worked out in the shortest
 
 
 def station_seeds(root_seed: int, station_names: Sequence[str]) -> np.ndarray:
-    """Give every station a seed that depends on its name, not its place in the list.
+    """Calculate a seed for each station from its name.
 
-    Stations can then be reordered, added or simulated in parts without changing any
-    record.
+    The seed of a station does not change when the list of stations changes.
 
     Parameters
     ----------
     root_seed : int
-        The run's seed. Not negative.
+        Seed of the run, zero or more.
     station_names : Sequence of str
         Names of the stations.
 
     Returns
     -------
     np.ndarray
-        A `uint64` for each station, for `np.random.default_rng`.
+        A `uint64` for each station. Use it with `np.random.default_rng`.
     """
     seeds = np.empty(len(station_names), np.uint64)
     for i, name in enumerate(station_names):
@@ -62,38 +61,38 @@ def simulate(
 ) -> np.ndarray:
     """Simulate the ground acceleration at one station.
 
-    Every source is independent windowed noise through its own filter, so their sum is a
-    Gaussian process. With each filter a mix of the same few, the noise into each of those
-    is known by its covariance at each time, and only that is drawn.
+    The record is a Gaussian process. The function calculates the covariance of the sum
+    of all sources, and makes noise with that covariance.
 
     Parameters
     ----------
     sources : Sources
         The rupture.
     layers : Layers
-        The medium.
+        The layers of the ground.
     station : Station
-        The receiver.
+        The station.
     path_duration : PathDuration
-        How duration grows with distance. Choose one for the tectonic setting.
+        Effect of distance on duration. Select the table for the tectonic region.
     duration_s : float
         Length of the record.
     dt_s : float
         Sample interval.
     rng : np.random.Generator
-        Source of the noise. Give each station its own: see `station_seeds`.
+        Random generator for the noise. Use a different one for each station. See
+        `station_seeds`.
     c0 : float
-        Corner-frequency constant. Graves & Pitarka (2015) use 2.0. Their 2010 paper and
-        New Zealand production use 2.1.
+        Corner-frequency constant. The production value is 2.1. The value in Graves &
+        Pitarka (2015) is 2.0.
     c_alpha : float, optional
-        How much higher the corners of shallow-dipping thrusts are. Default 0.1, as
-        production uses.
+        Effect of the mechanism on the corner frequency. Default: 0.1, the production
+        value.
 
     Returns
     -------
     np.ndarray
-        Acceleration in cm/s^2, (component, time), from the origin time. The components
-        are `COMPONENTS`.
+        Acceleration in cm/s^2, (component, time). The record starts at the origin time.
+        See `COMPONENTS`.
     """
     checked("duration_s", duration_s, above=0.0)
     checked("dt_s", dt_s, above=0.0)

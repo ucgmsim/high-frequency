@@ -1,4 +1,4 @@
-"""How strongly a double couple radiates towards a station."""
+"""The radiation pattern of a double couple."""
 
 import numpy as np
 
@@ -11,7 +11,7 @@ NODE, WEIGHT = CONE * NODE, WEIGHT / 2.0
 
 
 def moment_tensor(strike: np.ndarray, dip: np.ndarray, rake: np.ndarray) -> np.ndarray:
-    """Build the tensor of a unit double couple.
+    """Calculate the moment tensor of a unit double couple.
 
     Parameters
     ----------
@@ -25,7 +25,7 @@ def moment_tensor(strike: np.ndarray, dip: np.ndarray, rake: np.ndarray) -> np.n
     Returns
     -------
     np.ndarray
-        Tensors in (north, east, down), each flattened to nine entries.
+        Tensors in (north, east, down). Each tensor is a row of nine values.
     """
     cs, ss, cd, sd = np.cos(strike), np.sin(strike), np.cos(dip), np.sin(dip)
     cr, sr = np.cos(rake), np.sin(rake)
@@ -36,19 +36,20 @@ def moment_tensor(strike: np.ndarray, dip: np.ndarray, rake: np.ndarray) -> np.n
 
 
 def shear_projection(azimuth: np.ndarray, takeoff: np.ndarray) -> np.ndarray:
-    """Find what a moment tensor radiates as shear waves in each direction.
+    """Calculate the vectors that change a moment tensor into shear-wave radiation.
 
     Parameters
     ----------
     azimuth : np.ndarray
         Azimuths, in radians.
     takeoff : np.ndarray
-        Angles from straight down, in radians. The same shape as `azimuth`.
+        Angles from the downward vertical, in radians. The shape is that of `azimuth`.
 
     Returns
     -------
     np.ndarray
-        Rows (SV, SH) that dot with a flattened tensor to give the radiation coefficients.
+        Rows (SV, SH). The dot product of a row and a tensor is the radiation
+        coefficient.
     """
     ca, sa, ct, st = np.cos(azimuth), np.sin(azimuth), np.cos(takeoff), np.sin(takeoff)
     ray = np.stack([st * ca, st * sa, ct], -1)
@@ -59,28 +60,26 @@ def shear_projection(azimuth: np.ndarray, takeoff: np.ndarray) -> np.ndarray:
 
 
 def radiation(sources: Sources, azimuth: np.ndarray, takeoff: np.ndarray) -> np.ndarray:
-    """Average each source's radiation over a cone about its ray.
+    """Calculate the mean radiation of each source in a cone around its ray.
 
-    A horizontal takes the root mean square over +-45 degrees in strike, dip, rake,
-    azimuth and take-off (G&P 2010, eq. 11). Radiation is linear in the moment tensor, so
-    the mean square is a contraction of two second moments: one of the mechanism, one of
-    the direction. Both are trigonometric polynomials, which Gauss-Legendre nodes sum to
-    five digits. The vertical is half the mean |SV sin(takeoff)| over all azimuths and
-    the upgoing part of a +-40 degree cone.
+    The horizontal value is the root mean square for +-45 degrees in strike, dip, rake,
+    azimuth and take-off, G&P (2010) eq. 11. The vertical value is half the mean of |SV
+    sin(takeoff)|. That mean includes all azimuths and the upward part of a +-40 degree
+    cone.
 
     Parameters
     ----------
     sources : Sources
         The rupture.
     azimuth : np.ndarray
-        Azimuth to the station from each source, in radians.
+        Azimuth from each source to the station, in radians.
     takeoff : np.ndarray
-        Take-off angle of each ray from straight down, in radians.
+        Angle of each ray from the downward vertical, in radians.
 
     Returns
     -------
     np.ndarray
-        Coefficients, one row for each source and one column for each component.
+        Coefficients, (source, component).
     """
     # Sources often share a mechanism, so average each different one once.
     angles = np.radians([sources.strike_deg, sources.dip_deg, sources.rake_deg])

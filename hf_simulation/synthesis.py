@@ -1,4 +1,4 @@
-"""Noise with the spectrum and envelope of many sources at once."""
+"""Noise with the spectra and windows of many sources."""
 
 import math
 
@@ -10,38 +10,38 @@ TOLERANCE = 1e-4  # smallest singular value kept of the sources' spectra, relati
 
 
 def fast_length(n: int) -> int:
-    """Find a length that numpy transforms quickly.
+    """Find a length for a fast FFT.
 
     Parameters
     ----------
     n : int
-        Number of samples needed, at least one.
+        Minimum number of samples, 1 or more.
 
     Returns
     -------
     int
-        The smallest length from `n` up with no prime factor above 5.
+        The smallest number, `n` or larger, with no prime factor larger than 5.
     """
     odd = (3**i * 5**j for i in range(20) for j in range(14))
     return min(m * 2 ** max(0, math.ceil(math.log2(n / m))) for m in odd)
 
 
 def window(time_s: np.ndarray, length_s: float | np.ndarray) -> np.ndarray:
-    """Shape noise into a burst of shaking.
+    """Calculate the Saragoni & Hart (1974) window, Boore (1983) eqs. 7 to 11.
 
-    The Saragoni & Hart (1974) envelope with unit energy, Boore (1983) eqs. 7 to 11.
+    The window has unit energy.
 
     Parameters
     ----------
     time_s : np.ndarray
-        Time since the window opened. The window is zero before that.
+        Time from the start of the window. The window is zero for negative times.
     length_s : float or np.ndarray
         Length of the window.
 
     Returns
     -------
     np.ndarray
-        The envelope.
+        The window at each time.
     """
     b = -PEAK * math.log(END) / (1.0 + PEAK * (math.log(PEAK) - 1.0))
     c = b / (PEAK * length_s)
@@ -53,27 +53,26 @@ def window(time_s: np.ndarray, length_s: float | np.ndarray) -> np.ndarray:
 def low_rank(
     spectra: np.ndarray, coarse_hz: np.ndarray, frequency_hz: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Write every source's spectrum as a mixture of a few.
+    """Write the spectra of all sources as sums of a small number of shared spectra.
 
-    The sources differ only in corner, attenuation and layer, so a few spectra span
-    thousands. Both sides are scaled to a unit mean square first, which makes the error
-    relative: a faint source is fitted as well as a strong one.
+    The function normalizes the spectra first. Thus weak and strong sources have the
+    same relative error.
 
     Parameters
     ----------
     spectra : np.ndarray
-        One spectrum in each row.
+        Spectra, (source, frequency).
     coarse_hz : np.ndarray
-        The frequencies of its columns.
+        Frequencies of `spectra`.
     frequency_hz : np.ndarray
-        The frequencies wanted.
+        Frequencies of the output.
 
     Returns
     -------
     weight : np.ndarray
-        How much of each shared spectrum is in each source, (source, k).
+        Quantity of each shared spectrum in each source, (source, k).
     basis : np.ndarray
-        The shared spectra at the frequencies wanted, (k, frequency).
+        Shared spectra, (k, frequency).
     """
     level = np.sqrt((spectra**2).mean(0))
     size = np.sqrt(((spectra / level) ** 2).mean(1, keepdims=True))
@@ -94,17 +93,17 @@ def low_rank(
 def modulated_noise(
     covariance: np.ndarray, n_step: int, rng: np.random.Generator
 ) -> np.ndarray:
-    """Draw white Gaussian noise whose covariance varies in time.
+    """Make white Gaussian noise with a covariance that changes with time.
 
     Parameters
     ----------
     covariance : np.ndarray
-        Covariances at nodes in time, (node, component, k, k). Its square root is
-        interpolated between them.
+        Covariance at each time node, (node, component, k, k). The function interpolates
+        its square root.
     n_step : int
-        Number of samples from one node to the next.
+        Number of samples between nodes.
     rng : np.random.Generator
-        Source of the noise.
+        Random generator for the noise.
 
     Returns
     -------
