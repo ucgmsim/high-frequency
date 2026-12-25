@@ -49,9 +49,9 @@ your BLAS's equivalent), or the workers compete for cores.
 
 | Method | Answers |
 |---|---|
-| `rock(sources)` | Shear-wave speed and density at each source |
+| `properties_at(sources)` | Shear-wave speed and density at each source |
 | `trace(sources, station)` | `Rays`: length, travel time, t*, and direction at the source |
-| `site_gain(sources, station, frequency_hz)` | Gain from each source's rock to the station |
+| `site_gain(sources, station, frequency_hz)` | Gain from each source to the station |
 
 ## Choosing values
 

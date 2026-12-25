@@ -70,8 +70,8 @@ class Medium(Protocol):
     `simulate` accepts any object with these methods. `Layers` is the 1-D model.
     """
 
-    def rock(self, sources: Sources) -> tuple[np.ndarray, np.ndarray]:
-        """Find the properties of the rock at each source.
+    def properties_at(self, sources: Sources) -> tuple[np.ndarray, np.ndarray]:
+        """Find the shear-wave speed and density at each source.
 
         Parameters
         ----------
@@ -107,7 +107,7 @@ class Medium(Protocol):
     def site_gain(
         self, sources: Sources, station: Station, frequency_hz: np.ndarray
     ) -> np.ndarray:
-        """Calculate the gain from the rock at each source to the station.
+        """Calculate the gain from each source to the station.
 
         Parameters
         ----------
@@ -182,8 +182,8 @@ class Layers:
         """
         return np.searchsorted(self.top_km, depth_km, side="left") - 1
 
-    def rock(self, sources: Sources) -> tuple[np.ndarray, np.ndarray]:
-        """Find the properties of the layer that contains each source.
+    def properties_at(self, sources: Sources) -> tuple[np.ndarray, np.ndarray]:
+        """Find the speed and density of the layer that contains each source.
 
         Parameters
         ----------

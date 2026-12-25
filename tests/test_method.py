@@ -269,13 +269,13 @@ class Gradient:
 
     surface, gradient, density, q = 2.0, 0.1, 2.7, 200.0
 
-    def rock(self, sources: Sources) -> tuple[np.ndarray, np.ndarray]:
+    def properties_at(self, sources: Sources) -> tuple[np.ndarray, np.ndarray]:
         speed = self.surface + self.gradient * sources.depth_km
         return speed, np.full_like(speed, self.density)
 
     def trace(self, sources: Sources, station: medium.Station) -> medium.Rays:
         range_km, azimuth = medium._geodesic(sources, station)
-        speed, _ = self.rock(sources)
+        speed, _ = self.properties_at(sources)
         # The circle's centre is where the speed would be zero, `along` from the source.
         rise = speed / self.gradient
         top = self.surface / self.gradient
@@ -300,7 +300,7 @@ class Gradient:
         station: medium.Station,
         frequency_hz: np.ndarray,
     ) -> np.ndarray:
-        speed = self.rock(sources)[0][:, None]
+        speed = self.properties_at(sources)[0][:, None]
         quarter = 0.25 / frequency_hz
         inside = np.minimum(quarter, np.log(speed / self.surface) / self.gradient)
         depth = self.surface * np.expm1(self.gradient * inside) / self.gradient
@@ -314,8 +314,8 @@ class Turned:
     inner: medium.Medium
     angle_rad: float
 
-    def rock(self, sources: Sources) -> tuple[np.ndarray, np.ndarray]:
-        return self.inner.rock(sources)
+    def properties_at(self, sources: Sources) -> tuple[np.ndarray, np.ndarray]:
+        return self.inner.properties_at(sources)
 
     def trace(self, sources: Sources, station: medium.Station) -> medium.Rays:
         rays = self.inner.trace(sources, station)
@@ -351,7 +351,9 @@ def test_thin_layers_agree_with_a_continuous_medium() -> None:
         depth_km=np.array([15.01, 10.01, 3.01]),
     )
     frequency = np.geomspace(0.05, 50.0, 30)
-    np.testing.assert_allclose(layers.rock(rupture), ground.rock(rupture), rtol=1e-9)
+    np.testing.assert_allclose(
+        layers.properties_at(rupture), ground.properties_at(rupture), rtol=1e-9
+    )
     for name, column in vars(ground.trace(rupture, STATION)).items():
         found = getattr(layers.trace(rupture, STATION), name)
         np.testing.assert_allclose(found, column, rtol=2e-3, err_msg=name)

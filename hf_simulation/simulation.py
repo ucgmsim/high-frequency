@@ -105,7 +105,7 @@ def simulate(
     sources = sources.where(sources.moment_n_m > 0.0)
     if sources.moment_n_m.size == 0:
         raise ValueError("moment_n_m is zero for every source")
-    speed, density = medium.rock(sources)
+    speed, density = medium.properties_at(sources)
     rays = medium.trace(sources, station)
     moment, corner = _brune(sources, speed, c0, c_alpha)
     spreading = 4.0 * np.pi * density * (speed * KM) ** 3 * rays.length_km * KM

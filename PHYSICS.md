@@ -60,7 +60,7 @@ high-frequency radiation, as Boore (1983) advises.
 
 ## 3. Path (`medium.py`, `duration.py`)
 
-`simulate` asks a `Medium` for the rock at each source, the ray from it and the site gain.
+`simulate` asks a `Medium` for the speed and density at each source, the ray and the site gain.
 This section and the next describe `Layers`, the 1-D one. The path duration uses the straight
 distance to the source, whatever the medium.
 
