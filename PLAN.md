@@ -10,7 +10,7 @@ left to do. Delete it once the workflow has switched.
 1. **Switch the workflow.** `hf_sim.py` calls the old interface. It should build one `Sources`
    table from the stoch file, draw `rupture_speed_fraction` once for the event, and call
    `simulate` for each station, with BLAS held to one thread per worker. The `rayset` and
-   `fmax_hz` settings go. It must pass `c0=2.1` to match production, since the default is 2.0.
+   `fmax_hz` settings go. Production's `c0` is 2.1.
 2. **Validate.** Run the last release and this over the validation events, and compare
    residuals and the correlation between stations. Gate: within 2%, apart from the changes
    decided below.

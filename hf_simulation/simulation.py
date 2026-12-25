@@ -57,7 +57,7 @@ def simulate(
     duration_s: float,
     dt_s: float,
     rng: np.random.Generator,
-    c0: float = 2.0,
+    c0: float,
     c_alpha: float = 0.1,
 ) -> np.ndarray:
     """Simulate the ground acceleration at one station.
@@ -82,9 +82,9 @@ def simulate(
         Sample interval.
     rng : np.random.Generator
         Source of the noise. Give each station its own: see `station_seeds`.
-    c0 : float, optional
-        Corner-frequency constant. Default 2.0, from Graves & Pitarka (2015). The 2010
-        paper and New Zealand production use 2.1.
+    c0 : float
+        Corner-frequency constant. Graves & Pitarka (2015) use 2.0. Their 2010 paper and
+        New Zealand production use 2.1.
     c_alpha : float, optional
         How much higher the corners of shallow-dipping thrusts are. Default 0.1, as
         production uses.

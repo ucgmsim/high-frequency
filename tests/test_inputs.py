@@ -49,7 +49,7 @@ def simulate(rupture: sources.Sources, **settings: float) -> np.ndarray:
         medium.Station(**STATION),
         duration.GRAVES_PITARKA_2010,
         rng=np.random.default_rng(0),
-        **({"duration_s": 20.0, "dt_s": 0.01} | settings),
+        **({"duration_s": 20.0, "dt_s": 0.01, "c0": 2.0} | settings),
     )
 
 
