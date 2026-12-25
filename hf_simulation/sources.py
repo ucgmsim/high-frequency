@@ -7,7 +7,7 @@ from typing import Self
 import numpy as np
 import pyproj
 
-from hf_simulation._checks import checked
+from hf_simulation._checks import _checked
 
 NEWTON_METRE = 1.0e7  # dyn cm
 BAR_KM3 = 1.0e21  # dyn cm
@@ -74,7 +74,7 @@ class Sources:
     def __post_init__(self) -> None:
         """Broadcast and flatten the fields, and make sure that they are correct."""
         columns = {
-            name: checked(name, values, **BOUNDS.get(name, {}))
+            name: _checked(name, values, **BOUNDS.get(name, {}))
             for name, values in vars(self).items()
         }
         for name, column in zip(
@@ -218,63 +218,31 @@ def rupture_speed_fraction(
     return np.minimum(mean * scatter, FASTEST)
 
 
-def corner_scale(
+def _corner_scale(
     dip_deg: np.ndarray, rake_deg: np.ndarray, c_alpha: float
 ) -> np.ndarray:
     """Calculate alpha_T, which divides the corner frequency, G&P (2015) eq. 3.
 
     It increases the corner frequency of reverse faults with a small dip.
-
-    Parameters
-    ----------
-    dip_deg : np.ndarray
-        Dips.
-    rake_deg : np.ndarray
-        Rakes.
-    c_alpha : float
-        Size of the effect.
-
-    Returns
-    -------
-    np.ndarray
-        The divisor for each source.
     """
     dip = np.clip((90.0 - dip_deg) / 45.0, 0.0, 1.0)
     rake = np.clip(1.0 - np.abs((rake_deg + 180.0) % 360.0 - 270.0) / 90.0, 0.0, 1.0)
     return 1.0 / (1.0 + dip * rake * c_alpha)
 
 
-def brune(
+def _brune(
     sources: Sources, shear_speed_km_s: np.ndarray, c0: float, c_alpha: float
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Calculate the Brune spectrum of each source.
+    """Calculate the long-period level (dyn cm) and the corner frequency (Hz).
 
-    This spectrum includes Frankel's factor, G&P (2010) eq. 12. The sources have
-    independent phases, so their power adds. Thus the long-period level is m_i sqrt(A /
-    a_i), for moment m_i, source area a_i and total area A.
-
-    Parameters
-    ----------
-    sources : Sources
-        The rupture.
-    shear_speed_km_s : np.ndarray
-        Shear-wave speed at each source.
-    c0 : float
-        Corner-frequency constant, G&P (2010) eq. 13.
-    c_alpha : float
-        Effect of the mechanism on the corner frequency.
-
-    Returns
-    -------
-    moment : np.ndarray
-        Long-period level, in dyn cm.
-    corner : np.ndarray
-        Corner frequency, in Hz.
+    The spectrum includes Frankel's factor, G&P (2010) eq. 12. The sources have
+    independent phases, so their power adds. Thus the level is m_i sqrt(A / a_i), for
+    moment m_i, source area a_i and total area A.
     """
     area = sources.area_km2
     share = area / area.sum()
     moment = sources.moment_n_m * NEWTON_METRE
-    scale = corner_scale(sources.dip_deg, sources.rake_deg, c_alpha)
+    scale = _corner_scale(sources.dip_deg, sources.rake_deg, c_alpha)
     speed = sources.rupture_speed_fraction * shear_speed_km_s
     corner = c0 * speed / (scale * np.pi * np.sqrt(area))
     stress_moment = sources.stress_drop_bars * BAR_KM3 * area**1.5

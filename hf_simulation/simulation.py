@@ -6,12 +6,18 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from hf_simulation._checks import checked
+from hf_simulation._checks import _checked
 from hf_simulation.duration import PathDuration
-from hf_simulation.medium import Layers, Station, geodesic, site_gain, trace
-from hf_simulation.radiation import radiation
-from hf_simulation.sources import Sources, brune
-from hf_simulation.synthesis import PEAK, fast_length, low_rank, modulated_noise, window
+from hf_simulation.medium import Layers, Station, _geodesic, _site_gain, _trace
+from hf_simulation.radiation import _radiation
+from hf_simulation.sources import Sources, _brune
+from hf_simulation.synthesis import (
+    PEAK,
+    _fast_length,
+    _low_rank,
+    _modulated_noise,
+    _window,
+)
 
 COMPONENTS = ("090", "000", "ver")
 """The components of a record: east, north and vertical."""
@@ -94,18 +100,18 @@ def simulate(
         Acceleration in cm/s^2, (component, time). The record starts at the origin time.
         See `COMPONENTS`.
     """
-    checked("duration_s", duration_s, above=0.0)
-    checked("dt_s", dt_s, above=0.0)
+    _checked("duration_s", duration_s, above=0.0)
+    _checked("dt_s", dt_s, above=0.0)
     sources = sources.where(sources.moment_n_m > 0.0)
     if sources.moment_n_m.size == 0:
         raise ValueError("moment_n_m is zero for every source")
-    distance, azimuth = geodesic(sources, station)
-    rays = trace(layers, sources.depth_km, distance)
+    distance, azimuth = _geodesic(sources, station)
+    rays = _trace(layers, sources.depth_km, distance)
     layer = layers.index(sources.depth_km)
     speed, density = layers.vs_km_s[layer], layers.density_g_cm3[layer]
-    moment, corner = brune(sources, speed, c0, c_alpha)
+    moment, corner = _brune(sources, speed, c0, c_alpha)
     spreading = 4.0 * np.pi * density * (speed * KM) ** 3 * rays.length_km * KM
-    amplitude = radiation(sources, azimuth, rays.takeoff_rad)
+    amplitude = _radiation(sources, azimuth, rays.takeoff_rad)
     amplitude *= (FREE_SURFACE * moment / spreading)[:, None]
 
     slant = np.hypot(distance, sources.depth_km)
@@ -118,24 +124,24 @@ def simulate(
     # Room for windows that lead the origin time, and for the filters to ring.
     first = math.floor(start.min() / dt_s)
     last = min(n_record, math.ceil((start + 2.0 * length).max() / dt_s))
-    n = fast_length(math.ceil(max(0, -first) + 1.1 * n_record))
+    n = _fast_length(math.ceil(max(0, -first) + 1.1 * n_record))
     frequency = np.fft.rfftfreq(n, dt_s)
     coarse = np.geomspace(frequency[1], frequency[-1], 300)
     attenuated = np.pi * rays.t_star_s[:, None] * coarse ** (1.0 - station.q_exponent)
     spectra = np.exp(-attenuated)
     spectra /= 1.0 + (coarse / corner[:, None]) ** 2
     for k in np.unique(layer):
-        spectra[layer == k] *= site_gain(layers, k, coarse)
-    weight, basis = low_rank(spectra, coarse, frequency)
+        spectra[layer == k] *= _site_gain(layers, k, coarse)
+    weight, basis = _low_rank(spectra, coarse, frequency)
 
     n_step = max(1, int(length.min() / WINDOW_STEPS / dt_s))
     node = first + n_step * np.arange(math.ceil((last - first) / n_step) + 1)
-    power = window(node[:, None] * dt_s - start, length) ** 2
+    power = _window(node[:, None] * dt_s - start, length) ** 2
     products = np.einsum("nc,nk,nl->nckl", amplitude**2, weight, weight)
     covariance = np.tensordot(power, products, 1)
     noise = np.zeros((3, len(basis), n))
     # The transform is circular, so what comes before the origin time wraps to the end.
-    drawn = modulated_noise(covariance, n_step, rng)[..., : last - first]
+    drawn = _modulated_noise(covariance, n_step, rng)[..., : last - first]
     noise[..., np.arange(first, last) % n] = drawn
 
     spectrum = (basis * np.fft.rfft(noise)).sum(1) * (2.0 * np.pi * frequency) ** 2

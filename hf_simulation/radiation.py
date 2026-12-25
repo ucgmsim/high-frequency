@@ -10,22 +10,10 @@ NODE, WEIGHT = np.polynomial.legendre.leggauss(5)
 NODE, WEIGHT = CONE * NODE, WEIGHT / 2.0
 
 
-def moment_tensor(strike: np.ndarray, dip: np.ndarray, rake: np.ndarray) -> np.ndarray:
-    """Calculate the moment tensor of a unit double couple.
+def _moment_tensor(strike: np.ndarray, dip: np.ndarray, rake: np.ndarray) -> np.ndarray:
+    """Calculate the moment tensor of a unit double couple. Angles are in radians.
 
-    Parameters
-    ----------
-    strike : np.ndarray
-        Strikes, in radians.
-    dip : np.ndarray
-        Dips, in radians.
-    rake : np.ndarray
-        Rakes, in radians.
-
-    Returns
-    -------
-    np.ndarray
-        Tensors in (north, east, down). Each tensor is a row of nine values.
+    The axes are (north, east, down). Each tensor is a row of nine values.
     """
     cs, ss, cd, sd = np.cos(strike), np.sin(strike), np.cos(dip), np.sin(dip)
     cr, sr = np.cos(rake), np.sin(rake)
@@ -35,21 +23,11 @@ def moment_tensor(strike: np.ndarray, dip: np.ndarray, rake: np.ndarray) -> np.n
     return (couple + couple.swapaxes(-1, -2)).reshape(*couple.shape[:-2], 9)
 
 
-def shear_projection(azimuth: np.ndarray, takeoff: np.ndarray) -> np.ndarray:
-    """Calculate the vectors that change a moment tensor into shear-wave radiation.
+def _shear_projection(azimuth: np.ndarray, takeoff: np.ndarray) -> np.ndarray:
+    """Calculate the rows (SV, SH) that change a moment tensor into radiation.
 
-    Parameters
-    ----------
-    azimuth : np.ndarray
-        Azimuths, in radians.
-    takeoff : np.ndarray
-        Angles from the downward vertical, in radians. The shape is that of `azimuth`.
-
-    Returns
-    -------
-    np.ndarray
-        Rows (SV, SH). The dot product of a row and a tensor is the radiation
-        coefficient.
+    The dot product of a row and a tensor is the radiation coefficient. Angles are in
+    radians, and `takeoff` is the angle from the downward vertical.
     """
     ca, sa, ct, st = np.cos(azimuth), np.sin(azimuth), np.cos(takeoff), np.sin(takeoff)
     ray = np.stack([st * ca, st * sa, ct], -1)
@@ -59,27 +37,15 @@ def shear_projection(azimuth: np.ndarray, takeoff: np.ndarray) -> np.ndarray:
     return motion.reshape(*motion.shape[:-2], 9)
 
 
-def radiation(sources: Sources, azimuth: np.ndarray, takeoff: np.ndarray) -> np.ndarray:
-    """Calculate the mean radiation of each source in a cone around its ray.
+def _radiation(
+    sources: Sources, azimuth: np.ndarray, takeoff: np.ndarray
+) -> np.ndarray:
+    """Calculate the mean radiation in a cone around each ray, (source, component).
 
     The horizontal value is the root mean square for +-45 degrees in strike, dip, rake,
     azimuth and take-off, G&P (2010) eq. 11. The vertical value is half the mean of |SV
     sin(takeoff)|. That mean includes all azimuths and the upward part of a +-40 degree
     cone.
-
-    Parameters
-    ----------
-    sources : Sources
-        The rupture.
-    azimuth : np.ndarray
-        Azimuth from each source to the station, in radians.
-    takeoff : np.ndarray
-        Angle of each ray from the downward vertical, in radians.
-
-    Returns
-    -------
-    np.ndarray
-        Coefficients, (source, component).
     """
     # Sources often share a mechanism, so average each different one once.
     angles = np.radians([sources.strike_deg, sources.dip_deg, sources.rake_deg])
@@ -87,13 +53,13 @@ def radiation(sources: Sources, azimuth: np.ndarray, takeoff: np.ndarray) -> np.
     strike, dip, rake = mechanisms[..., None]
     which = which.ravel()  # numpy 2.0 adds an axis
     ds, dd, dr = (grid.ravel() for grid in np.meshgrid(NODE, NODE, NODE))
-    tensors = moment_tensor(strike + ds, dip + dd, rake + dr)
+    tensors = _moment_tensor(strike + ds, dip + dd, rake + dr)
     cube = np.einsum("i,j,k", WEIGHT, WEIGHT, WEIGHT).ravel()
     mechanism = np.einsum("k,nki,nkj->nij", cube, tensors, tensors, optimize=True)
 
     da, dt = (grid.ravel() for grid in np.meshgrid(NODE, NODE))
     az = azimuth[:, None] + da
-    sv, sh = np.moveaxis(shear_projection(az, takeoff[:, None] + dt), -2, 0)
+    sv, sh = np.moveaxis(_shear_projection(az, takeoff[:, None] + dt), -2, 0)
     cos, sin = np.cos(az)[..., None], np.sin(az)[..., None]
     pair = np.stack([sv * sin + sh * cos, sv * cos - sh * sin], 1)
     both = np.kron(WEIGHT, WEIGHT)
@@ -105,7 +71,7 @@ def radiation(sources: Sources, azimuth: np.ndarray, takeoff: np.ndarray) -> np.
     cone = np.arccos(low + (high - low) * middle)[:, :, None]
     # SV = sin(2 takeoff) / 2 * upright(azimuth) + cos(2 takeoff) * oblique(azimuth)
     compass = np.stack([np.cos(2 * np.pi * middle), np.sin(2 * np.pi * middle)])
-    tensor = moment_tensor(strike, dip, rake).reshape(-1, 3, 3)[which]
+    tensor = _moment_tensor(strike, dip, rake).reshape(-1, 3, 3)[which]
     upright = np.einsum("ia,nij,ja->na", compass, tensor[:, :2, :2], compass)
     upright = (upright - tensor[:, 2, 2:])[:, None]
     oblique = (tensor[:, 2, :2] @ compass)[:, None]

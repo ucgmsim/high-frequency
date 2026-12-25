@@ -4,7 +4,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 
-def checked(
+def _checked(
     name: str,
     values: ArrayLike,
     *,
@@ -12,25 +12,9 @@ def checked(
     least: float = -np.inf,
     most: float = np.inf,
 ) -> np.ndarray:
-    """Raise an error for values that are not finite or not in the limits.
+    """Return the values as floats, or raise an error if one is not permitted.
 
-    Parameters
-    ----------
-    name : str
-        Name of the values, for the error message.
-    values : ArrayLike
-        Values to check.
-    above : float, optional
-        Exclusive lower limit. Default: no limit.
-    least : float, optional
-        Lower limit. Default: no limit.
-    most : float, optional
-        Upper limit. Default: no limit.
-
-    Returns
-    -------
-    np.ndarray
-        The values as floats.
+    Values must be finite. They must be larger than `above`, and from `least` to `most`.
     """
     array = np.asarray(values, dtype=float)
     good = np.isfinite(array) & (array > above) & (array >= least) & (array <= most)

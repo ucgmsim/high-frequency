@@ -1,8 +1,8 @@
 """Stochastic high-frequency ground motion from a finite fault.
 
 The rupture is a table of point sources. Each source radiates noise, and the record at a
-station is the sum. The method is that of Graves & Pitarka (2010, 2015) and Boore (1983).
-See PHYSICS.md.
+station is the sum. The method is that of Graves & Pitarka (2010, 2015) and Boore
+(1983). See PHYSICS.md.
 
 Examples
 --------

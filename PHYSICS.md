@@ -61,7 +61,7 @@ high-frequency radiation, as Boore (1983) advises.
 ## 3. Path (`medium.py`, `duration.py`)
 
 **Ray.** The direct shear wave through flat layers. By Snell's law one number fixes the ray,
-and `trace` solves for the one that reaches the station. That number is the tangent of the ray's
+and `_trace` solves for the one that reaches the station. That number is the tangent of the ray's
 angle in the fastest layer it crosses. The range is an increasing, concave function of it, so
 Newton's method converges from the left without a bracket.
 

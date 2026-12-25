@@ -62,7 +62,7 @@ def test_equal_sources_follow_graves_and_pitarka() -> None:
     n, dl, moment, stress = 30, 2.0, 1e24, 50.0 * 1e21 * 2.0**3
     corner = 2.1 * (0.8 * 3.5) / (np.pi * dl)
     frankel = n * moment / (np.sqrt(n) * stress)
-    long_period, effective_corner = sources.brune(
+    long_period, effective_corner = sources._brune(
         make_sources(moment_n_m=np.full(n, 1e17)), np.array(3.5), c0=2.1, c_alpha=0.0
     )
     np.testing.assert_allclose(long_period, frankel * stress)
@@ -86,7 +86,7 @@ def test_dividing_sources_leaves_the_summed_spectrum_alone(
     frequency = np.geomspace(0.01, 50.0, 20)[:, None]
 
     def power(rupture: sources.Sources) -> np.ndarray:
-        level, corner = sources.brune(rupture, np.array(3.3), c0=2.0, c_alpha=0.1)
+        level, corner = sources._brune(rupture, np.array(3.3), c0=2.0, c_alpha=0.1)
         return ((level / (1.0 + (frequency / corner) ** 2)) ** 2).sum(axis=1)
 
     np.testing.assert_allclose(power(cut), power(whole), rtol=1e-9)
@@ -108,7 +108,7 @@ def test_dividing_sources_leaves_the_summed_spectrum_alone(
 def test_only_dipping_reverse_faults_raise_the_corner(
     dip: float, rake: float, expected: float
 ) -> None:
-    assert sources.corner_scale(np.array(dip), np.array(rake), 0.1) == pytest.approx(
+    assert sources._corner_scale(np.array(dip), np.array(rake), 0.1) == pytest.approx(
         expected
     )
 
@@ -124,13 +124,13 @@ def test_azimuth_points_from_the_source_to_the_station(
     longitude: float, latitude: float, azimuth_deg: float
 ) -> None:
     station = medium.Station(longitude, latitude, kappa_s=0.0, q_exponent=0.0)
-    _, azimuth = medium.geodesic(make_sources(), station)
+    _, azimuth = medium._geodesic(make_sources(), station)
     assert np.degrees(azimuth[0]) == pytest.approx(azimuth_deg, abs=0.01)
 
 
 @given(depth=st.floats(0.1, 40.0), distance=st.floats(0.0, 500.0))
 def test_a_ray_through_uniform_rock_is_straight(depth: float, distance: float) -> None:
-    rays = medium.trace(ROCK, np.array([depth]), np.array([distance]))
+    rays = medium._trace(ROCK, np.array([depth]), np.array([distance]))
     slant = np.hypot(depth, distance)
     np.testing.assert_allclose(rays.length_km, slant, rtol=1e-6)
     np.testing.assert_allclose(rays.time_s, slant / 3.5, rtol=1e-6)
@@ -148,7 +148,7 @@ def test_travel_time_grows_with_range_at_the_ray_parameter(
     # dT/dX = sin(i) / v holds only for the ray that satisfies Snell's law throughout.
     step = 1e-3 * distance
     ranges = distance + step * np.array([-1.0, 0.0, 1.0])
-    rays = medium.trace(CRUST, np.full(3, depth), ranges)
+    rays = medium._trace(CRUST, np.full(3, depth), ranges)
     slope = (rays.time_s[2] - rays.time_s[0]) / (2.0 * step)
     speed = CRUST.vs_km_s[CRUST.index(np.array([depth]))][0]
     assert slope == pytest.approx(np.sin(rays.takeoff_rad[1]) / speed, rel=1e-3)
@@ -183,9 +183,9 @@ def test_radiation_is_aki_and_richards(
         + sin(rake) * cos(2 * dip) * cos(takeoff) * cos(phi)
         - 0.5 * sin(rake) * sin(2 * dip) * sin(takeoff) * sin(2 * phi)
     )
-    tensor = radiation.moment_tensor(*map(np.array, (strike, dip, rake)))
+    tensor = radiation._moment_tensor(*map(np.array, (strike, dip, rake)))
     np.testing.assert_allclose(
-        radiation.shear_projection(np.array(azimuth), np.array(takeoff)) @ tensor,
+        radiation._shear_projection(np.array(azimuth), np.array(takeoff)) @ tensor,
         [expected_sv, expected_sh],
         atol=1e-12,
     )
@@ -208,11 +208,11 @@ def test_the_conical_average_is_what_random_draws_estimate(
     mechanism = np.radians([strike, dip, rake])
 
     def lobes(az: np.ndarray, to: np.ndarray, tensor: np.ndarray) -> np.ndarray:
-        return np.einsum("nci,ni->cn", radiation.shear_projection(az, to), tensor)
+        return np.einsum("nci,ni->cn", radiation._shear_projection(az, to), tensor)
 
     az = azimuth + cone[0]
     sv, sh = lobes(
-        az, takeoff + cone[1], radiation.moment_tensor(*(mechanism + cone[2:].T).T)
+        az, takeoff + cone[1], radiation._moment_tensor(*(mechanism + cone[2:].T).T)
     )
     east = np.sqrt(np.mean((sv * np.sin(az) + sh * np.cos(az)) ** 2))
     north = np.sqrt(np.mean((sv * np.cos(az) - sh * np.sin(az)) ** 2))
@@ -220,12 +220,12 @@ def test_the_conical_average_is_what_random_draws_estimate(
     low = np.cos(max(takeoff - np.radians(40), np.pi / 2))
     high = np.cos(min(takeoff + np.radians(40), np.pi))
     to = np.arccos(low + (high - low) * uniform[0])
-    fixed = np.broadcast_to(radiation.moment_tensor(*mechanism), (to.size, 9))
+    fixed = np.broadcast_to(radiation._moment_tensor(*mechanism), (to.size, 9))
     sv, _ = lobes(2 * np.pi * uniform[1], to, fixed)
     vertical = np.mean(np.abs(sv * np.sin(to))) / 2
 
     rupture = make_sources(strike_deg=strike, dip_deg=dip, rake_deg=rake)
-    pattern = radiation.radiation(rupture, np.array([azimuth]), np.array([takeoff]))
+    pattern = radiation._radiation(rupture, np.array([azimuth]), np.array([takeoff]))
     np.testing.assert_allclose(pattern[0], [east, north, vertical], rtol=0.01)
 
 
@@ -237,14 +237,14 @@ def test_uniform_rock_does_not_amplify() -> None:
         np.ones(4), *(np.full(4, value) for value in (3.5, 2.7, 200.0))
     )
     np.testing.assert_allclose(
-        medium.site_gain(layers, 3, np.geomspace(0.01, 50, 20)), 1.0
+        medium._site_gain(layers, 3, np.geomspace(0.01, 50, 20)), 1.0
     )
 
 
 def test_site_gain_is_the_impedance_ratio_down_to_a_quarter_wavelength() -> None:
     # At 50 Hz a quarter wavelength is 2.5 m, inside the top layer. At 0.5 Hz the wave has
     # 0.5 s: 0.2 s in the top layer, 1/3 s in the second, so it stops part-way down that.
-    high, low = medium.site_gain(CRUST, 3, np.array([50.0, 0.5]))
+    high, low = medium._site_gain(CRUST, 3, np.array([50.0, 0.5]))
     source = 3.4 * 2.7
     assert high == pytest.approx(np.sqrt(source / (0.5 * 1.8)))
     speed = (0.2 * 0.5 + 0.3 * 1.2) / 0.5
@@ -256,7 +256,7 @@ def test_layers_below_the_source_do_not_change_the_site_gain() -> None:
     frequency = np.geomspace(0.01, 50, 20)
     deeper = dataclasses.replace(CRUST, vs_km_s=CRUST.vs_km_s + [0, 0, 0, 0, 1, 1])
     np.testing.assert_array_equal(
-        medium.site_gain(CRUST, 3, frequency), medium.site_gain(deeper, 3, frequency)
+        medium._site_gain(CRUST, 3, frequency), medium._site_gain(deeper, 3, frequency)
     )
 
 
@@ -266,7 +266,7 @@ def test_layers_below_the_source_do_not_change_the_site_gain() -> None:
 @given(length=st.floats(0.5, 300.0))
 def test_the_window_has_unit_energy_and_boores_shape(length: float) -> None:
     time, step = np.linspace(0.0, 4.0 * length, 40_001, retstep=True)
-    envelope = synthesis.window(time, length)
+    envelope = synthesis._window(time, length)
     assert (envelope**2).sum() * step == pytest.approx(1.0, rel=1e-3)
     assert time[envelope.argmax()] == pytest.approx(0.2 * length, rel=1e-2)
     assert envelope[10_000] == pytest.approx(0.05 * envelope.max(), rel=1e-3)
@@ -295,11 +295,11 @@ def test_the_mean_power_spectrum_is_the_model() -> None:
     frequency = np.fft.rfftfreq(records.shape[-1], dt)
     power = (np.abs(dt * np.fft.rfft(records)) ** 2).mean(axis=0)
 
-    distance, azimuth = medium.geodesic(rupture, station)
-    rays = medium.trace(CRUST, rupture.depth_km, distance)
+    distance, azimuth = medium._geodesic(rupture, station)
+    rays = medium._trace(CRUST, rupture.depth_km, distance)
     moment, stress = 1e24, 50.0 * 1e21 * 2.0**3
     corner = 2.0 * (0.8 * 3.3) / (np.pi * 2.0) / np.sqrt(moment / stress)
-    gain = np.append(0.0, medium.site_gain(CRUST, 4, frequency[1:]))
+    gain = np.append(0.0, medium._site_gain(CRUST, 4, frequency[1:]))
     model = (
         2.0
         / (4.0 * np.pi * 2.7 * 3.3e5**3)
@@ -310,7 +310,7 @@ def test_the_mean_power_spectrum_is_the_model() -> None:
         * np.exp(-np.pi * 0.03 * frequency)
         / (rays.length_km * 1e5)
         * gain
-        * radiation.radiation(rupture, azimuth, rays.takeoff_rad).T
+        * radiation._radiation(rupture, azimuth, rays.takeoff_rad).T
     )
     for low, high in [(1, 2), (2, 5), (5, 10), (10, 20), (20, 40)]:
         band = (frequency >= low) & (frequency < high)
@@ -360,7 +360,7 @@ def test_sources_add_in_power() -> None:
 def test_a_fast_length_is_the_next_with_no_prime_factor_above_five() -> None:
     fast = [n for n in range(1, 10_001) if 30**14 % n == 0]
     for n in range(1, 10_001):
-        assert synthesis.fast_length(n) == fast[np.searchsorted(fast, n)]
+        assert synthesis._fast_length(n) == fast[np.searchsorted(fast, n)]
 
 
 def test_a_few_spectra_stand_for_every_source() -> None:
@@ -373,7 +373,7 @@ def test_a_few_spectra_stand_for_every_source() -> None:
         )
 
     coarse, fine = np.geomspace(0.01, 50.0, 300), np.linspace(0.01, 50.0, 5000)
-    weight, basis = synthesis.low_rank(spectra(coarse), coarse, fine)
+    weight, basis = synthesis._low_rank(spectra(coarse), coarse, fine)
     assert len(basis) < 20
     # Against a typical source, so the bound holds where a spectrum is far below it.
     typical = np.sqrt(np.square(spectra(fine)).mean(axis=0))
@@ -388,7 +388,7 @@ def test_modulated_noise_has_the_covariance_asked_for() -> None:
     last = np.array([[0.5, -0.4], [-0.4, 1.0]])
     n_step, draws = 4, 40_000
     nodes = np.stack([np.array([first @ first] * draws), [last @ last] * draws])
-    noise = synthesis.modulated_noise(nodes, n_step, np.random.default_rng(0))
+    noise = synthesis._modulated_noise(nodes, n_step, np.random.default_rng(0))
     assert noise.shape == (draws, 2, n_step)
     for step, root in ((0, first), (2, (first + last) / 2)):
         got = np.cov(noise[..., step].T)
@@ -402,9 +402,9 @@ def test_energy_arrives_with_the_wave_and_lasts_as_long_as_the_window() -> None:
     # The window starts a fifth of its length T before the wave arrives. Its square is a
     # gamma distribution, with b = 1.253 in t^b, and so a mean of 0.2 T (2b + 1) / 2b.
     rupture = make_sources(rupture_time_s=12.0)
-    distance, _ = medium.geodesic(rupture, STATION)
-    arrival = 12.0 + medium.trace(CRUST, rupture.depth_km, distance).time_s[0]
-    _, corner = sources.brune(rupture, np.array(3.3), c0=2.0, c_alpha=0.1)
+    distance, _ = medium._geodesic(rupture, STATION)
+    arrival = 12.0 + medium._trace(CRUST, rupture.depth_km, distance).time_s[0]
+    _, corner = sources._brune(rupture, np.array(3.3), c0=2.0, c_alpha=0.1)
     path = duration.BOORE_THOMPSON_2014(np.hypot(distance, 10.0))
     length = 2.12 * (1.0 / corner[0] + path[0])
 

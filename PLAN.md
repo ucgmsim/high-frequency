@@ -66,7 +66,7 @@ Cells agree to 31 m on planes up to 40 km long, and differ by 3.7 km at the ends
 - `fmax_hz`: ignored whenever kappa is positive (#20).
 - Straight rays and Moho reflections: nobody uses them, and the reflection's vertical cone
   is wrong (#77). A reflection could return as another row of leg
-  lengths in `trace`.
+  lengths in `_trace`.
 - Inputs that are never read: `rise_time_s`, `hypocentre_along_strike_km`, Vp and Qp.
 - `Census` and `Clipping`: computed for every station and never exposed to Python.
 - The `WESTERN_US` and `EASTERN_NORTH_AMERICA` durations: hand-adjusted, no source.

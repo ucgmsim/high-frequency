@@ -4,7 +4,7 @@ import dataclasses
 
 import numpy as np
 
-from hf_simulation._checks import checked
+from hf_simulation._checks import _checked
 from hf_simulation.sources import WGS84, Sources
 
 
@@ -34,11 +34,11 @@ class Layers:
     def __post_init__(self) -> None:
         """Make sure that the layers are correct, and make the half-space infinite."""
         thickness = np.array(self.thickness_km, dtype=float)
-        checked("thickness_km", thickness[:-1], above=0.0)
+        _checked("thickness_km", thickness[:-1], above=0.0)
         thickness[-1:] = np.inf
         object.__setattr__(self, "thickness_km", thickness)
         for name in ("vs_km_s", "density_g_cm3", "qs"):
-            column = checked(name, getattr(self, name), above=0.0)
+            column = _checked(name, getattr(self, name), above=0.0)
             object.__setattr__(self, name, column)
         shapes = {np.shape(column) for column in vars(self).values()}
         if shapes != {(thickness.size,)} or thickness.size == 0:
@@ -89,26 +89,18 @@ class Station:
 
     def __post_init__(self) -> None:
         """Make sure that the values are correct."""
-        checked("longitude_deg", self.longitude_deg)
-        checked("latitude_deg", self.latitude_deg, least=-90.0, most=90.0)
-        checked("q_exponent", self.q_exponent)
-        checked("kappa_s", self.kappa_s, least=0.0)
+        _checked("longitude_deg", self.longitude_deg)
+        _checked("latitude_deg", self.latitude_deg, least=-90.0, most=90.0)
+        _checked("q_exponent", self.q_exponent)
+        _checked("kappa_s", self.kappa_s, least=0.0)
 
 
 @dataclasses.dataclass(frozen=True)
-class Rays:
+class _Rays:
     """The direct shear-wave ray from each source.
 
-    Parameters
-    ----------
-    length_km : np.ndarray
-        Length of the ray.
-    time_s : np.ndarray
-        Travel time.
-    t_star_s : np.ndarray
-        Sum of travel time / quality factor for all layers.
-    takeoff_rad : np.ndarray
-        Angle between the ray and the downward vertical, at the source.
+    `t_star_s` is the sum of travel time / quality factor for all layers. `takeoff_rad`
+    is the angle between the ray and the downward vertical, at the source.
     """
 
     length_km: np.ndarray
@@ -117,23 +109,8 @@ class Rays:
     takeoff_rad: np.ndarray
 
 
-def geodesic(sources: Sources, station: Station) -> tuple[np.ndarray, np.ndarray]:
-    """Calculate the distance and azimuth from each source to the station.
-
-    Parameters
-    ----------
-    sources : Sources
-        The rupture.
-    station : Station
-        The station.
-
-    Returns
-    -------
-    distance : np.ndarray
-        Distance along the surface, in km.
-    azimuth : np.ndarray
-        Azimuth at the source, in radians clockwise from north.
-    """
+def _geodesic(sources: Sources, station: Station) -> tuple[np.ndarray, np.ndarray]:
+    """Calculate distance (km) and azimuth (radians) from each source to the station."""
     from_lon, from_lat, to_lon, to_lat = np.broadcast_arrays(
         sources.longitude_deg,
         sources.latitude_deg,
@@ -144,25 +121,11 @@ def geodesic(sources: Sources, station: Station) -> tuple[np.ndarray, np.ndarray
     return metres / 1000.0, np.radians(azimuth)
 
 
-def trace(layers: Layers, depth_km: np.ndarray, range_km: np.ndarray) -> Rays:
+def _trace(layers: Layers, depth_km: np.ndarray, range_km: np.ndarray) -> _Rays:
     """Find the direct shear-wave ray from each source to the surface.
 
     The unknown is the tangent of the ray angle in the fastest layer. Range is a concave
     function of this tangent, so Newton's method always converges from below.
-
-    Parameters
-    ----------
-    layers : Layers
-        The layers of the ground.
-    depth_km : np.ndarray
-        Depth of each source.
-    range_km : np.ndarray
-        Distance along the surface from each source to the station.
-
-    Returns
-    -------
-    Rays
-        One ray for each source.
     """
     legs = np.clip(depth_km[:, None] - layers.top_km, 0.0, layers.thickness_km)
     crossed_speed = np.where(legs > 0.0, layers.vs_km_s, 0.0)
@@ -180,7 +143,7 @@ def trace(layers: Layers, depth_km: np.ndarray, range_km: np.ndarray) -> Rays:
     lengths = legs * np.sqrt(1.0 + (ratio * stretch * q) ** 2)
     slowness = (q / np.sqrt(1.0 + q**2) / fastest)[:, 0]
     source_speed = layers.vs_km_s[layers.index(depth_km)]
-    return Rays(
+    return _Rays(
         length_km=lengths.sum(1),
         time_s=(lengths / layers.vs_km_s).sum(1),
         t_star_s=(lengths / (layers.vs_km_s * layers.qs)).sum(1),
@@ -188,22 +151,11 @@ def trace(layers: Layers, depth_km: np.ndarray, range_km: np.ndarray) -> Rays:
     )
 
 
-def site_gain(layers: Layers, bottom: int, frequency_hz: np.ndarray) -> np.ndarray:
+def _site_gain(layers: Layers, bottom: int, frequency_hz: np.ndarray) -> np.ndarray:
     """Calculate the quarter-wavelength site gain, Boore & Joyner (1997).
 
-    Parameters
-    ----------
-    layers : Layers
-        The layers of the ground.
-    bottom : int
-        Index of the layer that contains the source. This layer has no lower limit.
-    frequency_hz : np.ndarray
-        Frequencies. Zero is not permitted.
-
-    Returns
-    -------
-    np.ndarray
-        Gain at each frequency.
+    `bottom` is the index of the layer that contains the source. This layer has no lower
+    limit. A frequency of zero is not permitted.
     """
     quarter = 0.25 / frequency_hz
     speed = layers.vs_km_s[: bottom + 1]

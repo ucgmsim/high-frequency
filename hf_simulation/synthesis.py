@@ -9,39 +9,19 @@ END = 0.05  # its height at that length, as a fraction of the peak
 TOLERANCE = 1e-4  # smallest singular value kept of the sources' spectra, relative
 
 
-def fast_length(n: int) -> int:
-    """Find a length for a fast FFT.
+def _fast_length(n: int) -> int:
+    """Find the smallest number, `n` or larger, with no prime factor larger than 5.
 
-    Parameters
-    ----------
-    n : int
-        Minimum number of samples, 1 or more.
-
-    Returns
-    -------
-    int
-        The smallest number, `n` or larger, with no prime factor larger than 5.
+    The FFT is fast for these lengths.
     """
     odd = (3**i * 5**j for i in range(20) for j in range(14))
     return min(m * 2 ** max(0, math.ceil(math.log2(n / m))) for m in odd)
 
 
-def window(time_s: np.ndarray, length_s: float | np.ndarray) -> np.ndarray:
+def _window(time_s: np.ndarray, length_s: float | np.ndarray) -> np.ndarray:
     """Calculate the Saragoni & Hart (1974) window, Boore (1983) eqs. 7 to 11.
 
-    The window has unit energy.
-
-    Parameters
-    ----------
-    time_s : np.ndarray
-        Time from the start of the window. The window is zero for negative times.
-    length_s : float or np.ndarray
-        Length of the window.
-
-    Returns
-    -------
-    np.ndarray
-        The window at each time.
+    The window has unit energy. It is zero for negative times.
     """
     b = -PEAK * math.log(END) / (1.0 + PEAK * (math.log(PEAK) - 1.0))
     c = b / (PEAK * length_s)
@@ -50,29 +30,15 @@ def window(time_s: np.ndarray, length_s: float | np.ndarray) -> np.ndarray:
     return scale * time_s**b * np.exp(-c * time_s)
 
 
-def low_rank(
+def _low_rank(
     spectra: np.ndarray, coarse_hz: np.ndarray, frequency_hz: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
     """Write the spectra of all sources as sums of a small number of shared spectra.
 
-    The function normalizes the spectra first. Thus weak and strong sources have the
-    same relative error.
-
-    Parameters
-    ----------
-    spectra : np.ndarray
-        Spectra, (source, frequency).
-    coarse_hz : np.ndarray
-        Frequencies of `spectra`.
-    frequency_hz : np.ndarray
-        Frequencies of the output.
-
-    Returns
-    -------
-    weight : np.ndarray
-        Quantity of each shared spectrum in each source, (source, k).
-    basis : np.ndarray
-        Shared spectra, (k, frequency).
+    The input is (source, frequency). The output is the quantity of each shared spectrum
+    in each source, (source, k), and the shared spectra, (k, frequency). The function
+    normalizes the spectra first. Thus weak and strong sources have the same relative
+    error.
     """
     level = np.sqrt((spectra**2).mean(0))
     size = np.sqrt(((spectra / level) ** 2).mean(1, keepdims=True))
@@ -90,25 +56,13 @@ def low_rank(
     return size * (scaled @ right.T), basis
 
 
-def modulated_noise(
+def _modulated_noise(
     covariance: np.ndarray, n_step: int, rng: np.random.Generator
-) -> np.ndarray:
-    """Make white Gaussian noise with a covariance that changes with time.
+) ->"""np.ndarray: """Make white Gaussian noise, (component, k, time), with a covariance that changes.
 
-    Parameters
-    ----------
-    covariance : np.ndarray
-        Covariance at each time node, (node, component, k, k). The function interpolates
-        its square root.
-    n_step : int
-        Number of samples between nodes.
-    rng : np.random.Generator
-        Random generator for the noise.
-
-    Returns
-    -------
-    np.ndarray
-        The noise, (component, k, time).
+    `covariance` is (node, component, k, k), with `n_step` samples between nodes. The
+    function int
+    """erpolates its square root.
     """
     value, vector = np.linalg.eigh(covariance)
     root = vector * np.sqrt(np.maximum(value, 0.0))[..., None, :] @ vector.mT

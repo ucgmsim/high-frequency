@@ -88,3 +88,9 @@ property-form = "type-line"
 [[tool.npdlint.scope]]
 match = { kind = "any-method", dunder = true }
 select = ["GL08"]
+
+# Last, so that no block above selects a rule for them again: private helpers are not part
+# of the public API.
+[[tool.npdlint.scope]]
+match = { private = true }
+skip = true
