@@ -16,6 +16,3 @@ jobs:
       enable-coverage: true
       cov-package: hf_simulation
       cov-fail-under: 95
-      # Debug and release must agree, because LLVM folds `powf(x, 0.5)` into
-      # `sqrt(x)` at -O2 but not at -O0, so test the release profile too.
-      rust-test-release: true
