@@ -58,11 +58,11 @@ def _low_rank(
 
 def _modulated_noise(
     covariance: np.ndarray, n_step: int, rng: np.random.Generator
-) ->"""np.ndarray: """Make white Gaussian noise, (component, k, time), with a covariance that changes.
+) -> np.ndarray:
+    """Make white Gaussian noise, (component, k, time), with a covariance that changes.
 
     `covariance` is (node, component, k, k), with `n_step` samples between nodes. The
-    function int
-    """erpolates its square root.
+    function interpolates its square root.
     """
     value, vector = np.linalg.eigh(covariance)
     root = vector * np.sqrt(np.maximum(value, 0.0))[..., None, :] @ vector.mT
