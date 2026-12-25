@@ -60,6 +60,10 @@ high-frequency radiation, as Boore (1983) advises.
 
 ## 3. Path (`medium.py`, `duration.py`)
 
+`simulate` asks a `Medium` for the rock at each source, the ray from it and the site gain.
+This section and the next describe `Layers`, the 1-D one. The path duration uses the straight
+distance to the source, whatever the medium.
+
 **Ray.** The direct shear wave through flat layers. By Snell's law one number fixes the ray,
 and `_trace` solves for the one that reaches the station. That number is the tangent of the ray's
 angle in the fastest layer it crosses. The range is an increasing, concave function of it, so
@@ -106,7 +110,7 @@ Done source by source, that takes a transform for each of them. But windowed, fi
 Gaussian noise is a Gaussian process, and so is the sum of any number of them. A Gaussian
 process is known by its covariance alone. So the code draws the sum directly:
 
-1. The spectra differ only in corner, `t*` and layer. An SVD writes them all as mixtures of 6
+1. The spectra differ only in corner, `t*` and site gain. An SVD writes them all as mixtures of 6
    to 14 shared spectra, `A_i(f) = sum_k c_ik B_k(f)`.
 2. The noise into the `B_k` is white in time, with covariance between them of
    `C(t) = sum_i R_i^2 w_i(t)^2 c_i c_i^T`, where `w_i` is source i's window.

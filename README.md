@@ -44,6 +44,15 @@ order of the stations, or how they are split between workers, changes nothing. R
 once with one process or thread per core, and set `OPENBLAS_NUM_THREADS=1` first (or
 your BLAS's equivalent), or the workers compete for cores.
 
+**The ground is a `Medium`.** `Layers` is the 1-D model, and the only one in the package.
+`simulate` takes any object with the same three methods, so a 3-D model can replace it:
+
+| Method | Answers |
+|---|---|
+| `rock(sources)` | Shear-wave speed and density at each source |
+| `trace(sources, station)` | `Rays`: length, travel time, t*, and direction at the source |
+| `site_gain(sources, station, frequency_hz)` | Gain from each source's rock to the station |
+
 ## Choosing values
 
 The package has no region built in, and does not check whether a value suits yours.

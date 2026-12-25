@@ -8,7 +8,7 @@ import numpy as np
 
 from hf_simulation._checks import _checked
 from hf_simulation.duration import PathDuration
-from hf_simulation.medium import Layers, Station, _geodesic, _site_gain, _trace
+from hf_simulation.medium import Medium, Station, _geodesic
 from hf_simulation.radiation import _radiation
 from hf_simulation.sources import Sources, _brune
 from hf_simulation.synthesis import (
@@ -55,7 +55,7 @@ def station_seeds(root_seed: int, station_names: Sequence[str]) -> np.ndarray:
 
 def simulate(
     sources: Sources,
-    layers: Layers,
+    medium: Medium,
     station: Station,
     path_duration: PathDuration,
     *,
@@ -74,8 +74,8 @@ def simulate(
     ----------
     sources : Sources
         The rupture.
-    layers : Layers
-        The layers of the ground.
+    medium : Medium
+        The model of the ground. `Layers` is the 1-D model.
     station : Station
         The station.
     path_duration : PathDuration
@@ -105,15 +105,14 @@ def simulate(
     sources = sources.where(sources.moment_n_m > 0.0)
     if sources.moment_n_m.size == 0:
         raise ValueError("moment_n_m is zero for every source")
-    distance, azimuth = _geodesic(sources, station)
-    rays = _trace(layers, sources.depth_km, distance)
-    layer = layers.index(sources.depth_km)
-    speed, density = layers.vs_km_s[layer], layers.density_g_cm3[layer]
+    speed, density = medium.rock(sources)
+    rays = medium.trace(sources, station)
     moment, corner = _brune(sources, speed, c0, c_alpha)
     spreading = 4.0 * np.pi * density * (speed * KM) ** 3 * rays.length_km * KM
-    amplitude = _radiation(sources, azimuth, rays.takeoff_rad)
+    amplitude = _radiation(sources, rays.azimuth_rad, rays.takeoff_rad)
     amplitude *= (FREE_SURFACE * moment / spreading)[:, None]
 
+    distance, _ = _geodesic(sources, station)
     slant = np.hypot(distance, sources.depth_km)
     length = WINDOW_FACTOR * (1.0 / corner + path_duration(slant))
     start = sources.rupture_time_s + rays.time_s - PEAK * length
@@ -130,8 +129,7 @@ def simulate(
     attenuated = np.pi * rays.t_star_s[:, None] * coarse ** (1.0 - station.q_exponent)
     spectra = np.exp(-attenuated)
     spectra /= 1.0 + (coarse / corner[:, None]) ** 2
-    for k in np.unique(layer):
-        spectra[layer == k] *= _site_gain(layers, k, coarse)
+    spectra *= medium.site_gain(sources, station, coarse)
     weight, basis = _low_rank(spectra, coarse, frequency)
 
     n_step = max(1, int(length.min() / WINDOW_STEPS / dt_s))

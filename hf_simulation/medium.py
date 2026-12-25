@@ -1,11 +1,129 @@
 """Rays, attenuation and site gain between the rupture and a station."""
 
 import dataclasses
+from typing import Protocol
 
 import numpy as np
 
 from hf_simulation._checks import _checked
 from hf_simulation.sources import WGS84, Sources
+
+
+@dataclasses.dataclass(frozen=True)
+class Station:
+    """A station at the surface, with its attenuation.
+
+    Parameters
+    ----------
+    longitude_deg : float
+        WGS84 longitude.
+    latitude_deg : float
+        WGS84 latitude.
+    kappa_s : float
+        Near-surface attenuation, Anderson & Hough (1984). The New Zealand production
+        value is 0.045 s.
+    q_exponent : float
+        Exponent x in Q(f) = Q0 f^x. The New Zealand production value is 0.6.
+    """
+
+    longitude_deg: float
+    latitude_deg: float
+    kappa_s: float
+    q_exponent: float
+
+    def __post_init__(self) -> None:
+        """Make sure that the values are correct."""
+        _checked("longitude_deg", self.longitude_deg)
+        _checked("latitude_deg", self.latitude_deg, least=-90.0, most=90.0)
+        _checked("q_exponent", self.q_exponent)
+        _checked("kappa_s", self.kappa_s, least=0.0)
+
+
+@dataclasses.dataclass(frozen=True)
+class Rays:
+    """The direct shear-wave ray from each source to a station.
+
+    Parameters
+    ----------
+    length_km : np.ndarray
+        Length of the ray. The amplitude decreases as 1 / length.
+    time_s : np.ndarray
+        Travel time.
+    t_star_s : np.ndarray
+        Integral of 1 / Q0 over the travel time.
+    azimuth_rad : np.ndarray
+        Direction of the ray at the source, clockwise from north.
+    takeoff_rad : np.ndarray
+        Angle between the ray and the downward vertical, at the source.
+    """
+
+    length_km: np.ndarray
+    time_s: np.ndarray
+    t_star_s: np.ndarray
+    azimuth_rad: np.ndarray
+    takeoff_rad: np.ndarray
+
+
+class Medium(Protocol):
+    """A model of the ground between the rupture and a station.
+
+    `simulate` accepts any object with these methods. `Layers` is the 1-D model.
+    """
+
+    def rock(self, sources: Sources) -> tuple[np.ndarray, np.ndarray]:
+        """Find the properties of the rock at each source.
+
+        Parameters
+        ----------
+        sources : Sources
+            The rupture.
+
+        Returns
+        -------
+        vs_km_s : np.ndarray
+            Shear-wave speed at each source.
+        density_g_cm3 : np.ndarray
+            Density at each source.
+        """
+        ...
+
+    def trace(self, sources: Sources, station: Station) -> Rays:
+        """Find the direct shear-wave ray from each source to the station.
+
+        Parameters
+        ----------
+        sources : Sources
+            The rupture.
+        station : Station
+            The station.
+
+        Returns
+        -------
+        Rays
+            One ray for each source.
+        """
+        ...
+
+    def site_gain(
+        self, sources: Sources, station: Station, frequency_hz: np.ndarray
+    ) -> np.ndarray:
+        """Calculate the gain from the rock at each source to the station.
+
+        Parameters
+        ----------
+        sources : Sources
+            The rupture.
+        station : Station
+            The station.
+        frequency_hz : np.ndarray
+            Frequencies, more than zero.
+
+        Returns
+        -------
+        np.ndarray
+            Gain in amplitude, (source, frequency).
+        """
+        ...
 
 
 @dataclasses.dataclass(frozen=True)
@@ -64,49 +182,63 @@ class Layers:
         """
         return np.searchsorted(self.top_km, depth_km, side="left") - 1
 
+    def rock(self, sources: Sources) -> tuple[np.ndarray, np.ndarray]:
+        """Find the properties of the layer that contains each source.
 
-@dataclasses.dataclass(frozen=True)
-class Station:
-    """A station at the surface, with its attenuation.
+        Parameters
+        ----------
+        sources : Sources
+            The rupture.
 
-    Parameters
-    ----------
-    longitude_deg : float
-        WGS84 longitude.
-    latitude_deg : float
-        WGS84 latitude.
-    kappa_s : float
-        Near-surface attenuation, Anderson & Hough (1984). The New Zealand production
-        value is 0.045 s.
-    q_exponent : float
-        Exponent x in Q(f) = Q0 f^x. The New Zealand production value is 0.6.
-    """
+        Returns
+        -------
+        vs_km_s : np.ndarray
+            Shear-wave speed at each source.
+        density_g_cm3 : np.ndarray
+            Density at each source.
+        """
+        layer = self.index(sources.depth_km)
+        return self.vs_km_s[layer], self.density_g_cm3[layer]
 
-    longitude_deg: float
-    latitude_deg: float
-    kappa_s: float
-    q_exponent: float
+    def trace(self, sources: Sources, station: Station) -> Rays:
+        """Find the direct shear-wave ray from each source to the station.
 
-    def __post_init__(self) -> None:
-        """Make sure that the values are correct."""
-        _checked("longitude_deg", self.longitude_deg)
-        _checked("latitude_deg", self.latitude_deg, least=-90.0, most=90.0)
-        _checked("q_exponent", self.q_exponent)
-        _checked("kappa_s", self.kappa_s, least=0.0)
+        Parameters
+        ----------
+        sources : Sources
+            The rupture.
+        station : Station
+            The station.
 
+        Returns
+        -------
+        Rays
+            One ray for each source.
+        """
+        range_km, azimuth_rad = _geodesic(sources, station)
+        return _trace(self, sources.depth_km, range_km, azimuth_rad)
 
-@dataclasses.dataclass(frozen=True)
-class _Rays:
-    """The direct shear-wave ray from each source.
+    def site_gain(
+        self, sources: Sources, station: Station, frequency_hz: np.ndarray
+    ) -> np.ndarray:
+        """Calculate the quarter-wavelength site gain, Boore & Joyner (1997).
 
-    `t_star_s` is the sum of travel time / quality factor for all layers. `takeoff_rad`
-    is the angle between the ray and the downward vertical, at the source.
-    """
+        Parameters
+        ----------
+        sources : Sources
+            The rupture.
+        station : Station
+            The station. It has no effect, because the layers are the same everywhere.
+        frequency_hz : np.ndarray
+            Frequencies, more than zero.
 
-    length_km: np.ndarray
-    time_s: np.ndarray
-    t_star_s: np.ndarray
-    takeoff_rad: np.ndarray
+        Returns
+        -------
+        np.ndarray
+            Gain in amplitude, (source, frequency).
+        """
+        bottoms, which = np.unique(self.index(sources.depth_km), return_inverse=True)
+        return np.stack([_site_gain(self, k, frequency_hz) for k in bottoms])[which]
 
 
 def _geodesic(sources: Sources, station: Station) -> tuple[np.ndarray, np.ndarray]:
@@ -121,8 +253,13 @@ def _geodesic(sources: Sources, station: Station) -> tuple[np.ndarray, np.ndarra
     return metres / 1000.0, np.radians(azimuth)
 
 
-def _trace(layers: Layers, depth_km: np.ndarray, range_km: np.ndarray) -> _Rays:
-    """Find the direct shear-wave ray from each source to the surface.
+def _trace(
+    layers: Layers,
+    depth_km: np.ndarray,
+    range_km: np.ndarray,
+    azimuth_rad: np.ndarray,
+) -> Rays:
+    """Find the ray that reaches the surface at each range.
 
     The unknown is the tangent of the ray angle in the fastest layer. Range is a concave
     function of this tangent, so Newton's method always converges from below.
@@ -143,10 +280,11 @@ def _trace(layers: Layers, depth_km: np.ndarray, range_km: np.ndarray) -> _Rays:
     lengths = legs * np.sqrt(1.0 + (ratio * stretch * q) ** 2)
     slowness = (q / np.sqrt(1.0 + q**2) / fastest)[:, 0]
     source_speed = layers.vs_km_s[layers.index(depth_km)]
-    return _Rays(
+    return Rays(
         length_km=lengths.sum(1),
         time_s=(lengths / layers.vs_km_s).sum(1),
         t_star_s=(lengths / (layers.vs_km_s * layers.qs)).sum(1),
+        azimuth_rad=azimuth_rad,
         takeoff_rad=np.pi - np.arcsin(np.minimum(slowness * source_speed, 1.0)),
     )
 

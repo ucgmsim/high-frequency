@@ -16,6 +16,7 @@ from hf_simulation import (
     sources,
     synthesis,
 )
+from hf_simulation.sources import Sources
 
 ANGLE = st.floats(-np.pi, np.pi)
 ROCK = medium.Layers(*(np.array([value]) for value in (np.inf, 3.5, 2.7, 200.0)))
@@ -130,7 +131,7 @@ def test_azimuth_points_from_the_source_to_the_station(
 
 @given(depth=st.floats(0.1, 40.0), distance=st.floats(0.0, 500.0))
 def test_a_ray_through_uniform_rock_is_straight(depth: float, distance: float) -> None:
-    rays = medium._trace(ROCK, np.array([depth]), np.array([distance]))
+    rays = medium._trace(ROCK, *np.array([[depth], [distance], [0.0]]))
     slant = np.hypot(depth, distance)
     np.testing.assert_allclose(rays.length_km, slant, rtol=1e-6)
     np.testing.assert_allclose(rays.time_s, slant / 3.5, rtol=1e-6)
@@ -148,7 +149,7 @@ def test_travel_time_grows_with_range_at_the_ray_parameter(
     # dT/dX = sin(i) / v holds only for the ray that satisfies Snell's law throughout.
     step = 1e-3 * distance
     ranges = distance + step * np.array([-1.0, 0.0, 1.0])
-    rays = medium._trace(CRUST, np.full(3, depth), ranges)
+    rays = medium._trace(CRUST, np.full(3, depth), ranges, np.zeros(3))
     slope = (rays.time_s[2] - rays.time_s[0]) / (2.0 * step)
     speed = CRUST.vs_km_s[CRUST.index(np.array([depth]))][0]
     assert slope == pytest.approx(np.sin(rays.takeoff_rad[1]) / speed, rel=1e-3)
@@ -260,6 +261,121 @@ def test_layers_below_the_source_do_not_change_the_site_gain() -> None:
     )
 
 
+# --- Other media ----------------------------------------------------------------------
+
+
+class Gradient:
+    """Rock whose speed grows with depth, 2 + 0.1 z km/s, so that rays are circles."""
+
+    surface, gradient, density, q = 2.0, 0.1, 2.7, 200.0
+
+    def rock(self, sources: Sources) -> tuple[np.ndarray, np.ndarray]:
+        speed = self.surface + self.gradient * sources.depth_km
+        return speed, np.full_like(speed, self.density)
+
+    def trace(self, sources: Sources, station: medium.Station) -> medium.Rays:
+        range_km, azimuth = medium._geodesic(sources, station)
+        speed, _ = self.rock(sources)
+        # The circle's centre is where the speed would be zero, `along` from the source.
+        rise = speed / self.gradient
+        top = self.surface / self.gradient
+        along = (range_km**2 + top**2 - rise**2) / (2.0 * range_km)
+        radius = np.hypot(along, rise)
+        chord = np.hypot(range_km, sources.depth_km)
+        time = np.arccosh(
+            1.0 + (self.gradient * chord) ** 2 / (2.0 * speed * self.surface)
+        )
+        time /= self.gradient
+        return medium.Rays(
+            length_km=2.0 * radius * np.arcsin(chord / (2.0 * radius)),
+            time_s=time,
+            t_star_s=time / self.q,
+            azimuth_rad=azimuth,
+            takeoff_rad=np.arctan2(rise, along),
+        )
+
+    def site_gain(
+        self,
+        sources: Sources,
+        station: medium.Station,
+        frequency_hz: np.ndarray,
+    ) -> np.ndarray:
+        speed = self.rock(sources)[0][:, None]
+        quarter = 0.25 / frequency_hz
+        inside = np.minimum(quarter, np.log(speed / self.surface) / self.gradient)
+        depth = self.surface * np.expm1(self.gradient * inside) / self.gradient
+        return np.sqrt(speed * quarter / (depth + speed * (quarter - inside)))
+
+
+@dataclasses.dataclass(frozen=True)
+class Turned:
+    """A medium whose rays leave the source at another azimuth."""
+
+    inner: medium.Medium
+    angle_rad: float
+
+    def rock(self, sources: Sources) -> tuple[np.ndarray, np.ndarray]:
+        return self.inner.rock(sources)
+
+    def trace(self, sources: Sources, station: medium.Station) -> medium.Rays:
+        rays = self.inner.trace(sources, station)
+        return dataclasses.replace(rays, azimuth_rad=rays.azimuth_rad + self.angle_rad)
+
+    def site_gain(
+        self,
+        sources: Sources,
+        station: medium.Station,
+        frequency_hz: np.ndarray,
+    ) -> np.ndarray:
+        return self.inner.site_gain(sources, station, frequency_hz)
+
+
+def simulate_in(ground: medium.Medium, rupture: sources.Sources) -> np.ndarray:
+    rng, model = np.random.default_rng(0), duration.BOORE_THOMPSON_2014
+    return simulation.simulate(
+        rupture, ground, STATION, model, duration_s=40.0, dt_s=0.01, rng=rng, c0=2.0
+    )
+
+
+def test_thin_layers_agree_with_a_continuous_medium() -> None:
+    step = 0.02
+    middle = np.arange(step / 2, 30.0, step)
+    ones = np.ones_like(middle)
+    layers = medium.Layers(step * ones, 2.0 + 0.1 * middle, 2.7 * ones, 200.0 * ones)
+    ground = Gradient()
+    # `Layers` has only rays that go up all the way, so no source is past the range at
+    # which the circle leaves it horizontally.
+    rupture = make_sources(
+        longitude_deg=np.array([172.1, 172.0, 172.15]),
+        latitude_deg=np.array([-43.5, -43.5, -43.45]),
+        depth_km=np.array([15.01, 10.01, 3.01]),
+    )
+    frequency = np.geomspace(0.05, 50.0, 30)
+    np.testing.assert_allclose(layers.rock(rupture), ground.rock(rupture), rtol=1e-9)
+    for name, column in vars(ground.trace(rupture, STATION)).items():
+        found = getattr(layers.trace(rupture, STATION), name)
+        np.testing.assert_allclose(found, column, rtol=2e-3, err_msg=name)
+    np.testing.assert_allclose(
+        layers.site_gain(rupture, STATION, frequency),
+        ground.site_gain(rupture, STATION, frequency),
+        rtol=2e-3,
+    )
+    expected = simulate_in(ground, make_sources(depth_km=10.01))
+    found = simulate_in(layers, make_sources(depth_km=10.01))
+    np.testing.assert_allclose(found, expected, atol=0.01 * np.abs(expected).max())
+
+
+def test_radiation_uses_the_direction_of_the_ray() -> None:
+    # Turn the fault and the rays by half a circle, and nothing changes. At any other angle
+    # the shares of the east and north components change.
+    rupture = make_sources()
+    turned = make_sources(strike_deg=220.0)
+    ground = Turned(CRUST, np.pi)
+    expected = simulate_in(CRUST, rupture)
+    np.testing.assert_allclose(simulate_in(ground, turned), expected, atol=1e-9)
+    assert not np.allclose(simulate_in(ground, rupture), expected, rtol=0.01)
+
+
 # --- Synthesis ------------------------------------------------------------------------
 
 
@@ -295,8 +411,7 @@ def test_the_mean_power_spectrum_is_the_model() -> None:
     frequency = np.fft.rfftfreq(records.shape[-1], dt)
     power = (np.abs(dt * np.fft.rfft(records)) ** 2).mean(axis=0)
 
-    distance, azimuth = medium._geodesic(rupture, station)
-    rays = medium._trace(CRUST, rupture.depth_km, distance)
+    rays = CRUST.trace(rupture, station)
     moment, stress = 1e24, 50.0 * 1e21 * 2.0**3
     corner = 2.0 * (0.8 * 3.3) / (np.pi * 2.0) / np.sqrt(moment / stress)
     gain = np.append(0.0, medium._site_gain(CRUST, 4, frequency[1:]))
@@ -310,7 +425,7 @@ def test_the_mean_power_spectrum_is_the_model() -> None:
         * np.exp(-np.pi * 0.03 * frequency)
         / (rays.length_km * 1e5)
         * gain
-        * radiation._radiation(rupture, azimuth, rays.takeoff_rad).T
+        * radiation._radiation(rupture, rays.azimuth_rad, rays.takeoff_rad).T
     )
     for low, high in [(1, 2), (2, 5), (5, 10), (10, 20), (20, 40)]:
         band = (frequency >= low) & (frequency < high)
@@ -403,7 +518,7 @@ def test_energy_arrives_with_the_wave_and_lasts_as_long_as_the_window() -> None:
     # gamma distribution, with b = 1.253 in t^b, and so a mean of 0.2 T (2b + 1) / 2b.
     rupture = make_sources(rupture_time_s=12.0)
     distance, _ = medium._geodesic(rupture, STATION)
-    arrival = 12.0 + medium._trace(CRUST, rupture.depth_km, distance).time_s[0]
+    arrival = 12.0 + CRUST.trace(rupture, STATION).time_s[0]
     _, corner = sources._brune(rupture, np.array(3.3), c0=2.0, c_alpha=0.1)
     path = duration.BOORE_THOMPSON_2014(np.hypot(distance, 10.0))
     length = 2.12 * (1.0 / corner[0] + path[0])
