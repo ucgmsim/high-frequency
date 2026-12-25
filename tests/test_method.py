@@ -356,6 +356,12 @@ def test_sources_add_in_power() -> None:
     np.testing.assert_allclose(total.sum(1), expected.sum(1), rtol=0.08)
 
 
+def test_a_fast_length_is_the_next_with_no_prime_factor_above_five() -> None:
+    fast = [n for n in range(1, 10_001) if 30**14 % n == 0]
+    for n in range(1, 10_001):
+        assert synthesis.fast_length(n) == fast[np.searchsorted(fast, n)]
+
+
 def test_a_few_spectra_stand_for_every_source() -> None:
     rng = np.random.default_rng(0)
     corner, t_star = rng.uniform(0.1, 3.0, (500, 1)), rng.uniform(0.01, 1.5, (500, 1))

@@ -5,14 +5,13 @@ import math
 from collections.abc import Sequence
 
 import numpy as np
-from scipy.fft import next_fast_len
 
 from hf_simulation._checks import checked
 from hf_simulation.duration import PathDuration
 from hf_simulation.medium import Layers, Station, geodesic, site_gain, trace
 from hf_simulation.radiation import radiation
 from hf_simulation.sources import Sources, brune
-from hf_simulation.synthesis import PEAK, low_rank, modulated_noise, window
+from hf_simulation.synthesis import PEAK, fast_length, low_rank, modulated_noise, window
 
 COMPONENTS = ("090", "000", "ver")
 """The components of a record, in order: east, north and vertical."""
@@ -120,7 +119,7 @@ def simulate(
     # Room for windows that lead the origin time, and for the filters to ring.
     first = math.floor(start.min() / dt_s)
     last = min(n_record, math.ceil((start + 2.0 * length).max() / dt_s))
-    n = next_fast_len(math.ceil(max(0, -first) + 1.1 * n_record), real=True)
+    n = fast_length(math.ceil(max(0, -first) + 1.1 * n_record))
     frequency = np.fft.rfftfreq(n, dt_s)
     coarse = np.geomspace(frequency[1], frequency[-1], 300)
     attenuated = np.pi * rays.t_star_s[:, None] * coarse ** (1.0 - station.q_exponent)

@@ -9,6 +9,23 @@ END = 0.05  # its height at that length, as a fraction of the peak
 TOLERANCE = 1e-4  # smallest singular value kept of the sources' spectra, relative
 
 
+def fast_length(n: int) -> int:
+    """Find a length that numpy transforms quickly.
+
+    Parameters
+    ----------
+    n : int
+        Number of samples needed, at least one.
+
+    Returns
+    -------
+    int
+        The smallest length from `n` up with no prime factor above 5.
+    """
+    odd = (3**i * 5**j for i in range(20) for j in range(14))
+    return min(m * 2 ** max(0, math.ceil(math.log2(n / m))) for m in odd)
+
+
 def window(time_s: np.ndarray, length_s: float | np.ndarray) -> np.ndarray:
     """Shape noise into a burst of shaking.
 

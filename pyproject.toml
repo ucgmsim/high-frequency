@@ -9,7 +9,7 @@ description = "Stochastic high-frequency ground motion from a finite fault"
 readme = "README.md"
 requires-python = ">=3.12"
 dynamic = ["version"]
-dependencies = ["numpy>=2", "pyproj>=3.7", "scipy>=1.13"]
+dependencies = ["numpy>=2", "pyproj>=3.7"]
 
 [tool.setuptools_scm]
 
