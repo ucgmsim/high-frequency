@@ -135,7 +135,7 @@ impl SpectrumPlan {
         let path_exponent = frequency_hz.mapv(|f| f.powf(1.0 - q_exponent));
 
         // Boore (1983) eq. 8, the envelope shape parameter, from the window shape alone.
-        // Duplicated in `stochastic_spectrum`, which needs `b` again to form `c`.
+        // Duplicated in `SpectrumShape::refresh`, which needs `b` again to form `c`.
         let b = -window_eps * window_eta.ln() / (1.0 + window_eps * (window_eps.ln() - 1.0));
         let envelope_power = Array1::from_iter((0..np2).map(|i| (i as f32 * dt).powf(b)));
 
@@ -514,8 +514,11 @@ pub fn stochastic_spectrum(
     let (np2, fold_count) = (plan.np2, plan.fold_count);
     let dt = shape.dt;
 
-    // The random phase spectrum. `remove_quadratic_trend` removes the quadratic acceleration
-    // trend so that final velocity and displacement come out at zero.
+    // The random phase spectrum. `remove_quadratic_trend` makes the trapezoidal end velocity
+    // and displacement of the unwindowed deviates vanish (approximately, as it leaves samples 0
+    // and 1 alone). The envelope multiplication that follows does not preserve this, so the
+    // windowed noise does not end at rest; the step is kept to reproduce the original draw
+    // processing.
     let deviates = &mut shape.deviates[..np2];
     rng.fill_normal(deviates);
     remove_quadratic_trend(dt, deviates);

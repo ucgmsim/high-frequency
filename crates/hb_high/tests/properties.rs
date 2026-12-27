@@ -555,9 +555,9 @@ proptest! {
 // ---------------------------------------------------------------------------
 
 proptest! {
-    /// The correction subtracted is a **quadratic** in the sample index, which is
-    /// the whole content of "remove the quadratic trend". Checked by third
-    /// difference, which annihilates any quadratic exactly.
+    /// The correction added is **linear** in the sample index (a quadratic in
+    /// displacement), which is the whole content of "remove the quadratic trend".
+    /// Checked by third difference, which annihilates any linear trend exactly.
     ///
     /// The integrated velocity and displacement are not tested for zero: the routine
     /// leaves the first two samples alone, so they do not reach it.
