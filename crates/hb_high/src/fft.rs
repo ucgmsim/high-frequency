@@ -121,6 +121,12 @@ fn transform(data: &mut [Complex32], forward: bool) {
     plan.process(data);
 }
 
+/// Adds a linear-in-time correction `c1 + c2·t` to `acceleration[2..]`, a quadratic trend in
+/// displacement, with `t = k·dt` for sample `k`.
+///
+/// The coefficients are chosen so that the trapezoidal double integral of the input ends with
+/// zero velocity and displacement. Samples 0 and 1 are not modified, so after the correction the
+/// end velocity and displacement are only approximately zero.
 pub fn remove_quadratic_trend(dt: f32, acceleration: &mut [f32]) {
     let mut ve = 0.0f32;
     let mut de = 0.0f32;
