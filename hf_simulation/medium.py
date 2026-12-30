@@ -7,7 +7,7 @@ import numpy as np
 
 from hf_simulation._checks import _checked
 from hf_simulation.sources import WGS84, Sources
-from hf_simulation.types import Indices, Matrix, Vector
+from hf_simulation.types import Array, Indices, Matrix, Vector
 
 
 @dataclasses.dataclass(frozen=True)
@@ -239,7 +239,7 @@ class Layers:
             Gain in amplitude, (source, frequency).
         """
         bottoms, which = np.unique(self.index(sources.depth_km), return_inverse=True)
-        return np.stack([_site_gain(self, k, frequency_hz) for k in bottoms])[which]
+        return _site_gain(self, bottoms, frequency_hz)[which]
 
 
 def _geodesic(sources: Sources, station: Station) -> tuple[Vector, Vector]:
@@ -290,19 +290,54 @@ def _trace(
     )
 
 
-def _site_gain(layers: Layers, bottom: int, frequency_hz: Vector) -> Vector:
-    """Calculate the quarter-wavelength site gain, Boore & Joyner (1997).
+def _site_gain(layers: Layers, bottom: int | Indices, frequency_hz: Vector) -> Array:
+    """Calculate the site gain for sources in the layers with index `bottom`.
 
-    `bottom` is the index of the layer that contains the source. This layer has no lower
-    limit. A frequency of zero is not permitted.
+    The layer that contains the source has no lower limit, so the source can be at the
+    top of it.
     """
-    quarter = 0.25 / frequency_hz
-    speed = layers.vs_km_s[: bottom + 1]
-    density = layers.density_g_cm3[: bottom + 1]
-    time = np.append(layers.thickness_km[:bottom] / speed[:-1], quarter.max())
-    knots = np.append(0.0, np.cumsum(time))
-    mean_speed, mean_density = (
-        np.interp(quarter, knots, np.append(0.0, np.cumsum(time * value))) / quarter
-        for value in (speed, density)
+    time = layers.thickness_km[:-1] / layers.vs_km_s[:-1]
+    mass = time * layers.density_g_cm3[:-1]
+    return _quarter_wavelength_gain(
+        frequency_hz,
+        layers.top_km,
+        np.append(0.0, np.cumsum(time)),
+        np.append(0.0, np.cumsum(mass)),
+        layers.top_km[bottom],
+        layers.vs_km_s[bottom],
+        layers.density_g_cm3[bottom],
     )
-    return np.sqrt(speed[-1] * density[-1] / (mean_speed * mean_density))
+
+
+def _quarter_wavelength_gain(
+    frequency_hz: Vector,
+    depth_km: Vector,
+    time_s: Vector,
+    mass: Vector,
+    source_depth_km: Array,
+    speed_km_s: Array,
+    density_g_cm3: Array,
+) -> Array:
+    """Calculate the quarter-wavelength gain, Boore & Joyner (1997), (source, frequency).
+
+    `time_s` is the travel time from the surface to each `depth_km`, and `mass` is the
+    integral of density over that time. The material at the source has no lower limit. A
+    frequency of zero is not permitted.
+    """
+    depth, speed, density = (
+        np.asarray(value)[..., None]
+        for value in (source_depth_km, speed_km_s, density_g_cm3)
+    )
+    # A wave goes down for a quarter of its period: along the column as far as the source,
+    # and then on through the material at the source. The mean speed is the depth it
+    # reaches over that time, and the mean density is the mass over that time.
+    quarter = 0.25 / frequency_hz
+    bottom = np.interp(depth, depth_km, time_s)
+    beyond = np.maximum(quarter - bottom, 0.0)
+    reached = speed * beyond
+    reached += np.minimum(np.interp(quarter, time_s, depth_km), depth)
+    crossed = density * beyond
+    crossed += np.minimum(
+        np.interp(quarter, time_s, mass), np.interp(bottom, time_s, mass)
+    )
+    return quarter * np.sqrt(speed * density / (reached * crossed))

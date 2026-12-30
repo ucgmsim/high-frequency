@@ -24,9 +24,10 @@ from hypothesis import assume, example, given, settings
 from hypothesis import strategies as st
 
 import hf_simulation as hf
-from ground import make_sources
+from ground import make_sources, simulate
 
 NZTM = pyproj.CRS.from_epsg(2193)
+WGS84 = pyproj.Geod(ellps="WGS84")
 TO_WGS84 = pyproj.Transformer.from_crs(NZTM, 4326, always_xy=True)
 CENTRE_KM = np.array([1500.0, 5200.0])
 """Easting and northing of the station, in Canterbury."""
@@ -59,6 +60,7 @@ def sources_at(points: np.ndarray) -> hf.Sources:
 
 
 STATION = station_at()
+GRIDS = ("slowness_s_km", "density_g_cm3", "qs")
 LEVELS = np.concatenate([np.arange(0.0, 4.0, 0.2), np.arange(4.0, 61.0)])
 
 
@@ -93,7 +95,7 @@ def directions(rays: hf.Rays, points: np.ndarray) -> np.ndarray:
     """Unit vectors along the rays at their sources, (east, north, down)."""
     # Azimuths are from true north, so find that of grid north: 1 km up the grid.
     here, up = place(points[0], points[1]), place(points[0], points[1] + 1.0)
-    grid_north, _, _ = pyproj.Geod(ellps="WGS84").inv(*here, *up)
+    grid_north, _, _ = WGS84.inv(*here, *up)
     bearing = rays.azimuth_rad - np.radians(grid_north)
     across = np.sin(rays.takeoff_rad)
     return np.stack(
@@ -241,7 +243,7 @@ def test_rays_in_uniform_rock_are_straight(
     np.testing.assert_allclose(directions(rays, points), -points / chord, atol=0.03)
     # The azimuth is from true north, which is 0.9 degrees from grid north here.
     far = np.hypot(points[0], points[1]) > 1.0
-    true, _, _ = pyproj.Geod(ellps="WGS84").inv(
+    true, _, _ = WGS84.inv(
         *place(points[0], points[1]), *place(0.0 * points[0], 0.0 * points[1])
     )
     turn = (rays.azimuth_rad - np.radians(true))[far]
@@ -287,14 +289,11 @@ def test_rays_are_circles_where_speed_changes_steadily(
     arc = points[:, None] + plane[:, None] * along + normal[:, None, None] * up
     assume(arc[2].min() > -1e-3)
 
-    medium = make_medium(
-        lambda *mesh: np.maximum(
-            surface + np.tensordot(gradient, np.stack(mesh), 1), 0.3
-        ),
-        lambda *mesh: (
-            50.0 * np.maximum(surface + np.tensordot(gradient, np.stack(mesh), 1), 0.3)
-        ),
-    )
+    def rock(*mesh: np.ndarray) -> np.ndarray:
+        growth = sum(slope * axis for slope, axis in zip(gradient, mesh, strict=True))
+        return np.maximum(surface + growth, 0.3)
+
+    medium = make_medium(rock, lambda *mesh: 50.0 * rock(*mesh))
     rays = medium.trace(sources_at(points), STATION)
     time = np.arccosh(1.0 + (steepness * chord) ** 2 / (2.0 * speed * surface))
     np.testing.assert_allclose(rays.time_s, time / steepness, rtol=5e-4)
@@ -327,9 +326,13 @@ def test_flat_ground_agrees_with_layers(
     speed = np.interp(middle, *knots)
     layers = hf.Layers(np.full(middle.size, step), speed, 0 * speed + 2.7, 50.0 * speed)
     fine = np.concatenate([np.arange(0.0, 4.0, 0.05), np.arange(4.0, 61.0)])
+
+    def rock(east: np.ndarray, north: np.ndarray, down: np.ndarray) -> np.ndarray:
+        return np.interp(down, *knots)
+
     medium = make_medium(
-        lambda east, north, down: np.interp(down, *knots),
-        lambda east, north, down: 50.0 * np.interp(down, *knots),
+        rock,
+        lambda *mesh: 50.0 * rock(*mesh),
         step_km=80.0,
         levels_km=fine,
     )
@@ -461,9 +464,8 @@ def test_turning_or_mirroring_the_world_turns_or_mirrors_the_rays(
         quarter, turns
     )
     medium = make_medium(ground)
-    grids = ("slowness_s_km", "density_g_cm3", "qs")
     turned = dataclasses.replace(
-        medium, **{n: moved(getattr(medium, n)) for n in grids}
+        medium, **{n: moved(getattr(medium, n)) for n in GRIDS}
     )
     rays = medium.trace(sources_at(points), STATION)
     found = turned.trace(sources_at(turn @ points), STATION)
@@ -514,7 +516,7 @@ def test_a_larger_grid_gives_the_same_rays_to_the_last_bit(
     small = make_medium(ground, reach_km=80.0)
     grids = {
         name: np.pad(getattr(small, name), [(n, 0) for n in more] + [(0, 0)], "edge")
-        for name in ("slowness_s_km", "density_g_cm3", "qs")
+        for name in GRIDS
     }
     east, north = small.corner_km
     corner = east - more[0] * small.step_km, north - more[1] * small.step_km
@@ -584,16 +586,17 @@ def first_arrivals(medium: hf.GridMedium, station: tuple[int, int]) -> np.ndarra
     return factor * eikonalfm.distance(speed.shape, steps, start, indexing="ij")
 
 
-def compare_to_first_arrivals(
+def times_and_first_arrivals(
     medium: hf.GridMedium, east_km: float, nodes: np.ndarray
-) -> np.ndarray:
-    """Ratio of the ray's time to the first arrival, from grid points (axis, source)."""
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Places of some grid points (axis, source), their rays' times and first arrivals."""
     middle = medium.slowness_s_km.shape[0] // 2
     column = middle + round(east_km / medium.step_km)
     first = first_arrivals(medium, (column, middle))[tuple(nodes)]
     steps = np.array([medium.step_km, medium.step_km, medium.depth_km[1]])
     points = (nodes - np.array([middle, middle, 0])[:, None]) * steps[:, None]
-    return medium.trace(sources_at(points), station_at(east_km)).time_s / first
+    rays = medium.trace(sources_at(points), station_at(east_km))
+    return points, rays.time_s, first
 
 
 @settings(max_examples=20, deadline=None)
@@ -605,8 +608,8 @@ def test_times_are_first_arrivals_in_smooth_ground(ground: Field, seed: int) -> 
     nodes = np.random.default_rng(seed).integers(
         [[0], [0], [2]], [[81], [81], [26]], (3, 50)
     )
-    ratio = compare_to_first_arrivals(medium, 0.0, nodes)
-    np.testing.assert_allclose(ratio, 1.0, atol=1e-3)
+    _, time, first = times_and_first_arrivals(medium, 0.0, nodes)
+    np.testing.assert_allclose(time, first, rtol=1e-3)
 
 
 def basin_lateness(east_km: float) -> tuple[np.ndarray, np.ndarray]:
@@ -618,13 +621,11 @@ def basin_lateness(east_km: float) -> tuple[np.ndarray, np.ndarray]:
     )
     rng = np.random.default_rng(0)
     nodes = rng.integers([[0], [0], [5]], [[201], [201], [70]], (3, 1000))
-    late = compare_to_first_arrivals(medium, east_km, nodes) - 1.0
-    points = (nodes - np.array([[100], [100], [0]])) * 0.2
+    points, time, first = times_and_first_arrivals(medium, east_km, nodes)
     end = np.array([east_km, 0.0, 0.0])[:, None]
     way = np.linspace(0.0, 1.0, 400)
     straight = points[..., None] * (1.0 - way) + end[..., None] * way
-    rays = medium.trace(sources_at(points), station_at(east_km))
-    return late, rays.time_s / time_along(medium, straight)
+    return time / first - 1.0, time / time_along(medium, straight)
 
 
 @pytest.mark.parametrize("east_km", [-6.0, 0.0, 8.0])
@@ -652,9 +653,6 @@ def test_beside_a_cliff_rays_can_miss_the_first_arrival(east_km: float) -> None:
 
 
 # --- 5. The grid stays where it is ----------------------------------------------------
-
-
-GRIDS = ("slowness_s_km", "density_g_cm3", "qs")
 
 
 @UNTIMED
@@ -811,18 +809,10 @@ def test_uniform_rock_gives_the_record_that_layers_give() -> None:
         lambda *_: np.float64(3.5), lambda *_: np.float64(200.0), step_km=80.0
     )
     rupture = sources_at(np.array([[10.0, 14.0], [-20.0, -20.0], [8.0, 12.0]]))
+    # The rays differ by rounding. With some values of c0 that moves a window by a whole
+    # sample, which gives other noise. It does not with this one.
     found, expected = (
-        hf.simulate(
-            rupture,
-            ground,
-            STATION,
-            hf.BOORE_THOMPSON_2014,
-            duration_s=30.0,
-            dt_s=0.01,
-            rng=np.random.default_rng(0),
-            c0=2.1,
-            c_alpha=0.1,
-        )
+        simulate(rupture, ground=ground, station=STATION, duration_s=30.0, c0=2.1)
         for ground in (uniform, layers)
     )
     np.testing.assert_allclose(found, expected, atol=0.01 * np.abs(expected).max())
@@ -838,8 +828,8 @@ def test_uniform_rock_gives_the_record_that_layers_give() -> None:
         ({"crs": pyproj.CRS(2264)}, "projected and in metres"),  # in US feet
         ({"corner_km": (np.nan, 0.0)}, "corner_km"),
         ({"step_km": 0.0}, "step_km"),
-        ({"depth_km": LEVELS + 1.0}, "down from zero"),
-        ({"depth_km": LEVELS[::-1]}, "down from zero"),
+        ({"depth_km": LEVELS + 1.0}, "increase from zero"),
+        ({"depth_km": LEVELS[::-1]}, "increase from zero"),
         ({"depth_km": LEVELS[:-1]}, f"{LEVELS.size - 1} levels"),
         ({"qs": np.ones((3, 3, 5))}, "qs has shape"),
         ({"qs": np.ones((LEVELS.size, 5, 5)).T}, "C order"),
@@ -872,8 +862,8 @@ def test_a_bad_value_is_found_when_a_ray_crosses_it(name: str, value: float) -> 
     [
         (([0.0, 1.0], [0.5, 0.0], [2.0, 2.0]), "slowness_s_km"),
         (([0.0, 1.0], [0.5, 0.5], [2.0]), "one value of each"),
-        (([0.1, 1.0], [0.5, 0.5], [2.0, 2.0]), "down from zero"),
-        (([0.0], [0.5], [2.0]), "two or more"),
+        (([0.1, 1.0], [0.5, 0.5], [2.0, 2.0]), "increase from zero"),
+        (([0.0], [0.5], [2.0]), "2 or more"),
     ],
 )
 def test_a_column_that_cannot_be_right_is_refused(

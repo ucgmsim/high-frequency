@@ -77,7 +77,7 @@ def test_a_few_spectra_stand_for_every_source_of_a_real_rupture(
         )
 
     record = np.fft.rfftfreq(n, 0.01)[1:]
-    coarse = np.geomspace(record[0], record[-1], 300)
+    coarse = np.geomspace(record[0], record[-1], synthesis.COARSE)
     # Every low frequency, where the spectra bend, and some of the thousands above them.
     fine = np.concatenate([record[:400], record[400::20]])
     weight, basis = synthesis._low_rank(spectra(coarse), coarse, fine)

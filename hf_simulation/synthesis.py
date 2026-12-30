@@ -8,6 +8,7 @@ from hf_simulation.types import Array, Array3D, Array4D, Matrix, Vector
 
 PEAK = 0.2  # where the window peaks, as a fraction of its length
 END = 0.05  # its height at that length, as a fraction of the peak
+COARSE = 300  # frequencies at which the sources' spectra are worked out
 TOLERANCE = 1e-4  # smallest singular value kept of the sources' spectra, relative
 
 
@@ -47,8 +48,8 @@ def _low_rank(
     # The structure is that the spectra are nearly dependent. They are smooth curves of
     # the same family, and differ only in corner frequency, t* and site gain. So the
     # matrix of spectra has singular values that fall very quickly, and 5 to 14 singular
-    # vectors span its rows to about 0.2%. The vectors are smooth too, so 300 frequencies are
-    # sufficient to find them, and interpolation gives the rest.
+    # vectors span its rows to about 0.2%. The vectors are smooth too, so `COARSE` frequencies
+    # are sufficient to find them, and interpolation gives the rest.
     #
     # An SVD minimizes the absolute error, but the spectra cover many decades. Divide each
     # frequency by its typical level and each source by its size, so that the error is
@@ -57,7 +58,7 @@ def _low_rank(
     size = np.sqrt(((spectra / level) ** 2).mean(1, keepdims=True))
     scaled = spectra / level / size
     # If scaled = Q R then R has the same singular values and right vectors. R is at most
-    # 300 by 300, where `scaled` has a row for each source.
+    # `COARSE` square, where `scaled` has a row for each source.
     _, value, right = np.linalg.svd(np.linalg.qr(scaled, mode="r"), full_matrices=False)
     rank = np.count_nonzero(value > TOLERANCE * value[0])
     right = right[:rank]

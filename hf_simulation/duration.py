@@ -4,7 +4,7 @@ import dataclasses
 
 import numpy as np
 
-from hf_simulation._checks import _checked
+from hf_simulation._checks import _checked, _checked_knots
 from hf_simulation.types import Vector
 
 
@@ -28,13 +28,11 @@ class PathDuration:
 
     def __post_init__(self) -> None:
         """Make sure that the table is correct."""
-        _checked("distance_km", self.distance_km)
+        _checked_knots("distance_km", self.distance_km)
         _checked("duration_s", self.duration_s, least=0.0)
         _checked("tail_s_km", self.tail_s_km, least=0.0)
         if len(self.distance_km) != len(self.duration_s):
             raise ValueError("distance_km and duration_s must have the same length")
-        if self.distance_km[0] != 0.0 or np.any(np.diff(self.distance_km) <= 0.0):
-            raise ValueError("distance_km must increase from zero")
 
     def __call__(self, distance_km: Vector) -> Vector:
         """Interpolate the table.

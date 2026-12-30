@@ -10,24 +10,15 @@ is flat here. See PHYSICS.md, section 8.
 
 import dataclasses
 import functools
-from typing import Any
 
 import numpy as np
 import pyproj
+from numpy.typing import ArrayLike
 
-from hf_simulation._checks import _checked
-from hf_simulation.medium import Rays, Station
+from hf_simulation._checks import _checked, _checked_knots
+from hf_simulation.medium import Rays, Station, _quarter_wavelength_gain
 from hf_simulation.sources import Sources
-from hf_simulation.types import Matrix, Vector
-
-type Grid = np.ndarray[tuple[int, int, int], np.dtype[np.floating]]
-"""Values at (easting, northing, depth), in single or double precision."""
-
-type Floats = np.ndarray[tuple[Any, ...], np.dtype[np.floating]]
-"""Any number of axes, in the precision of the caller."""
-
-type Flat = np.ndarray[tuple[Any, ...], np.dtype[np.int64]]
-"""Positions in a grid as if it had one axis. They can be larger than 2^31."""
+from hf_simulation.types import Floats, Grid, GridIndices, Matrix, Vector
 
 NODES = 80
 """Points along a ray, its ends included.
@@ -75,12 +66,13 @@ class Column:
 
     def __post_init__(self) -> None:
         """Make sure that the levels and values are correct."""
-        _check_levels(self.depth_km)
+        depth = _checked_knots("depth_km", self.depth_km, count=2)
+        object.__setattr__(self, "depth_km", depth)
         for name in ("slowness_s_km", "density_g_cm3"):
-            if np.shape(_checked(name, getattr(self, name), above=0.0)) != np.shape(
-                self.depth_km
-            ):
+            value = _checked(name, getattr(self, name), above=0.0)
+            if value.shape != depth.shape:
                 raise ValueError("Column needs one value of each property per level")
+            object.__setattr__(self, name, value)
 
     def sums(self) -> tuple[Vector, Vector]:
         """Sum time, and density over time, from the surface to each level.
@@ -158,7 +150,7 @@ class GridMedium:
         object.__setattr__(self, "corner_km", (east, north))
         step = float(_checked("step_km", self.step_km, above=0.0))
         object.__setattr__(self, "step_km", step)
-        _check_levels(self.depth_km)
+        _checked_knots("depth_km", self.depth_km, count=2)
         for name in ("slowness_s_km", "density_g_cm3", "qs"):
             grid = getattr(self, name)
             if grid.shape != self.slowness_s_km.shape:
@@ -193,7 +185,9 @@ class GridMedium:
         density_g_cm3 : Vector
             Density at each source.
         """
-        points = self._points(sources)
+        points = self._points(
+            sources.longitude_deg, sources.latitude_deg, sources.depth_km
+        )
         slowness, density = self._read(points, self.slowness_s_km, self.density_g_cm3)
         return 1.0 / slowness.astype(float), density.astype(float)
 
@@ -217,8 +211,10 @@ class GridMedium:
         ValueError
             If a ray crosses a slowness or Q that is not finite and more than zero.
         """
-        starts = self._points(sources)
-        end = self._points(station)
+        starts = self._points(
+            sources.longitude_deg, sources.latitude_deg, sources.depth_km
+        )
+        end = self._points(station.longitude_deg, station.latitude_deg, 0.0)
         blocks = range(0, starts.shape[1], BLOCK)
         length, time, t_star, *leaving = np.concatenate(
             [self._follow(starts[:, i : i + BLOCK], end) for i in blocks], axis=1
@@ -279,33 +275,22 @@ class GridMedium:
             raise ValueError(
                 f"The column at {place} ends at {column.depth_km[-1]:g} km, above a source"
             )
-        speed, density = (value[:, None] for value in self.properties_at(sources))
-        time, mass = column.sums()
-        quarter = 0.25 / frequency_hz
-        # The depth reached in a quarter period, and the integral of density over time,
-        # down the column to the source's depth and then on at the source's values.
-        bottom = np.interp(sources.depth_km, column.depth_km, time)[:, None]
-        beyond = np.maximum(quarter - bottom, 0.0)
-        inside = beyond == 0.0
-        depth = np.where(
-            inside,
-            np.interp(quarter, time, column.depth_km),
-            sources.depth_km[:, None] + speed * beyond,
+        return _quarter_wavelength_gain(
+            frequency_hz,
+            column.depth_km,
+            *column.sums(),
+            sources.depth_km,
+            *self.properties_at(sources),
         )
-        weight = np.where(
-            inside,
-            np.interp(quarter, time, mass),
-            np.interp(bottom, time, mass) + density * beyond,
-        )
-        return quarter * np.sqrt(speed * density / (depth * weight))
 
-    def _points(self, places: Sources | Station) -> Floats:
+    def _points(
+        self, longitude_deg: ArrayLike, latitude_deg: ArrayLike, depth_km: ArrayLike
+    ) -> Floats:
         """Project to (easting, northing, depth), in km from the first column."""
         to_grid = _transformer(self.crs.srs)
-        east, north = to_grid.transform(places.longitude_deg, places.latitude_deg)
-        depth = places.depth_km if isinstance(places, Sources) else 0.0
+        east, north = to_grid.transform(longitude_deg, latitude_deg)
         columns = np.broadcast_arrays(
-            np.divide(east, 1e3), np.divide(north, 1e3), depth
+            np.divide(east, 1e3), np.divide(north, 1e3), depth_km
         )
         points = np.stack(columns).reshape(3, -1)
         points[:2] -= np.array(self.corner_km)[:, None]
@@ -313,7 +298,7 @@ class GridMedium:
 
     def _cells(
         self, points: Floats, origin: tuple[int, int]
-    ) -> tuple[Flat, list[Floats], Floats]:
+    ) -> tuple[GridIndices, list[Floats], Floats]:
         """Find each point's cell: its corners' indices, the place in it, its height.
 
         The points are (easting, northing, depth) from the column `origin`, and the place
@@ -503,8 +488,8 @@ def level_weights(sample_km: Vector, depth_km: Vector) -> Matrix:
     >>> level_slowness.round(3)
     array([[[2.   , 1.175, 0.5  ]]])
     """
-    _check_levels(sample_km)
-    _check_levels(depth_km)
+    _checked_knots("sample_km", sample_km, count=2)
+    _checked_knots("depth_km", depth_km, count=2)
     if not np.isin(depth_km, sample_km).all() or depth_km[-1] != sample_km[-1]:
         raise ValueError(
             "The samples must include every level, and end at the last. Join them with"
@@ -520,13 +505,6 @@ def level_weights(sample_km: Vector, depth_km: Vector) -> Matrix:
     return weights / weights.sum(axis=1, keepdims=True)
 
 
-def _check_levels(depth_km: Vector) -> None:
-    """Make sure that there are levels, and that they go down from zero."""
-    _checked("depth_km", depth_km)
-    if len(depth_km) < 2 or depth_km[0] != 0.0 or np.any(np.diff(depth_km) <= 0.0):
-        raise ValueError("depth_km must have two or more levels that go down from zero")
-
-
 @functools.cache
 def _transformer(srs: str) -> pyproj.Transformer:
     """Make the conversion from longitude and latitude, which is slow to make."""
@@ -539,7 +517,7 @@ def _projection(srs: str) -> pyproj.Proj:
     return pyproj.Proj(srs)
 
 
-def _take(grid: Grid, indices: Flat) -> Floats:
+def _take(grid: Grid, indices: GridIndices) -> Floats:
     """Read values at flat indices, in the grid's memory and not from a copy."""
     return np.asarray(grid).reshape(-1).take(indices)
 

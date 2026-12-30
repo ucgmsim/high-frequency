@@ -12,6 +12,7 @@ from hf_simulation.medium import Medium, Station, _geodesic
 from hf_simulation.radiation import _radiation
 from hf_simulation.sources import Sources, _brune, _brune_shape
 from hf_simulation.synthesis import (
+    COARSE,
     PEAK,
     _covariance,
     _fast_length,
@@ -150,7 +151,7 @@ def simulate(
     last = min(n_record, math.ceil((start + 2.0 * length).max() / dt_s))
     n = _fast_length(math.ceil(max(0, -first) + 1.1 * n_record))
     frequency = np.fft.rfftfreq(n, dt_s)
-    coarse = np.geomspace(frequency[1], frequency[-1], 300)
+    coarse = np.geomspace(frequency[1], frequency[-1], COARSE)
     spectra = _spectra(sources, medium, station, corner, rays.t_star_s, coarse)
     weight, basis = _low_rank(spectra, coarse, frequency)
 

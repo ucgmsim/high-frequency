@@ -7,24 +7,10 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from ground import CRUST, STATION, crusts, make_sources
+from ground import CRUST, STATION, crusts, make_sources, simulate
 from hf_simulation import duration, medium, radiation, simulation, sources
 from hf_simulation.sources import Sources
 from hf_simulation.types import Matrix, Vector
-
-
-def simulate(
-    rupture: sources.Sources,
-    seed: int = 0,
-    ground: medium.Medium = CRUST,
-    **settings: float,
-) -> Matrix:
-    options = {"duration_s": 40.0, "dt_s": 0.01, "c0": 2.0, "c_alpha": 0.1} | settings
-    rng = np.random.default_rng(seed)
-    return simulation.simulate(
-        rupture, ground, STATION, duration.BOORE_THOMPSON_2014, rng=rng, **options
-    )
-
 
 # --- Other media ----------------------------------------------------------------------
 
@@ -72,27 +58,12 @@ class Gradient:
         return np.sqrt(speed * quarter / (depth + speed * (quarter - inside)))
 
 
-@dataclasses.dataclass(frozen=True)
-class Turned:
-    """A medium whose rays leave the source at another azimuth."""
-
-    inner: medium.Medium
-    angle_rad: float
-
-    def properties_at(self, sources: Sources) -> tuple[Vector, Vector]:
-        return self.inner.properties_at(sources)
+class Turned(medium.Layers):
+    """Layers whose rays leave the source half a circle round."""
 
     def trace(self, sources: Sources, station: medium.Station) -> medium.Rays:
-        rays = self.inner.trace(sources, station)
-        return dataclasses.replace(rays, azimuth_rad=rays.azimuth_rad + self.angle_rad)
-
-    def site_gain(
-        self,
-        sources: Sources,
-        station: medium.Station,
-        frequency_hz: Vector,
-    ) -> Matrix:
-        return self.inner.site_gain(sources, station, frequency_hz)
+        rays = super().trace(sources, station)
+        return dataclasses.replace(rays, azimuth_rad=rays.azimuth_rad + np.pi)
 
 
 def test_thin_layers_agree_with_a_continuous_medium() -> None:
@@ -130,7 +101,7 @@ def test_radiation_uses_the_direction_of_the_ray() -> None:
     # the shares of the east and north components change.
     rupture = make_sources()
     turned = make_sources(strike_deg=220.0)
-    ground = Turned(CRUST, np.pi)
+    ground = Turned(**vars(CRUST))
     expected = simulate(rupture, ground=CRUST)
     np.testing.assert_allclose(simulate(turned, ground=ground), expected, atol=1e-9)
     assert not np.allclose(simulate(rupture, ground=ground), expected, rtol=0.01)

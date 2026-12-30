@@ -1,5 +1,7 @@
 """Theorems about the source spectrum, M / (1 + (f / f_c)^2) with M and f_c of `_brune`."""
 
+import dataclasses
+
 import numpy as np
 import pytest
 from hypothesis import example, given
@@ -105,11 +107,10 @@ def test_a_scaled_earthquake_obeys_constant_stress_drop_scaling(
     # as s^2 and moment as s^3. Then its corner goes as 1 / s, so M0 goes as f_c^-3.
     level, corner = brune(rupture)
     large_level, large_corner = brune(
-        make_sources(
+        dataclasses.replace(
+            rupture,
             moment_n_m=rupture.moment_n_m * scale**3,
             area_km2=rupture.area_km2 * scale**2,
-            stress_drop_bars=rupture.stress_drop_bars,
-            rupture_speed_fraction=rupture.rupture_speed_fraction,
         )
     )
     np.testing.assert_allclose(large_level, level * scale**3, rtol=1e-9)
@@ -122,12 +123,7 @@ def test_stress_drop_sets_only_the_high_frequencies(
 ) -> None:
     level, corner = brune(rupture)
     strong_level, strong_corner = brune(
-        make_sources(
-            moment_n_m=rupture.moment_n_m,
-            area_km2=rupture.area_km2,
-            stress_drop_bars=rupture.stress_drop_bars * scale,
-            rupture_speed_fraction=rupture.rupture_speed_fraction,
-        )
+        dataclasses.replace(rupture, stress_drop_bars=rupture.stress_drop_bars * scale)
     )
     np.testing.assert_allclose(strong_level, level)
     # The acceleration past the corner is M f_c^2.

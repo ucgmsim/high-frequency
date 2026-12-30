@@ -1,5 +1,6 @@
-"""Ruptures and models of the ground that the tests share."""
+"""Ruptures, models of the ground and settings that the tests share."""
 
+import dataclasses
 import json
 from pathlib import Path
 from typing import Any
@@ -7,7 +8,8 @@ from typing import Any
 import numpy as np
 from hypothesis import strategies as st
 
-from hf_simulation import medium, sources
+from hf_simulation import duration, medium, simulation, sources
+from hf_simulation.types import Matrix
 
 CRUST = medium.Layers(
     thickness_km=np.array([0.1, 0.4, 2.0, 5.0, 12.0, np.inf]),
@@ -57,6 +59,21 @@ def make_sources(**columns: Any) -> sources.Sources:
     return sources.Sources(**(defaults | columns))
 
 
+def simulate(
+    rupture: sources.Sources,
+    seed: int = 0,
+    ground: medium.Medium = CRUST,
+    station: medium.Station = STATION,
+    **settings: float,
+) -> Matrix:
+    """A record, with any of the numbers replaced."""
+    options = {"duration_s": 40.0, "dt_s": 0.01, "c0": 2.0, "c_alpha": 0.1} | settings
+    rng = np.random.default_rng(seed)
+    return simulation.simulate(
+        rupture, ground, station, duration.BOORE_THOMPSON_2014, rng=rng, **options
+    )
+
+
 def real_rupture(name: str) -> sources.Sources:
     """A rupture from CyberShake or the unified validation. See data/make_ruptures.py."""
     rupture = REAL_RUPTURES[name]
@@ -74,27 +91,22 @@ def real_rupture(name: str) -> sources.Sources:
             cell_width_km=width,
             shape=slip_m.shape,
         )
-        layer = NEW_ZEALAND.index(depth.ravel())
-        rigidity_pa = 1e9 * (
-            NEW_ZEALAND.density_g_cm3[layer] * NEW_ZEALAND.vs_km_s[layer] ** 2
+        table = make_sources(
+            longitude_deg=longitude,
+            latitude_deg=latitude,
+            depth_km=depth,
+            area_km2=length * width,
+            strike_deg=plane["strike_deg"],
+            dip_deg=plane["dip_deg"],
+            rake_deg=plane["rake_deg"],
+            rupture_speed_fraction=sources.rupture_speed_fraction(
+                depth, rupture["hypocentre_depth_km"]
+            ),
+            stress_drop_bars=np.array(plane["stress_drop_bars"])[:, None],
         )
-        planes.append(
-            make_sources(
-                longitude_deg=longitude,
-                latitude_deg=latitude,
-                depth_km=depth,
-                area_km2=length * width,
-                strike_deg=plane["strike_deg"],
-                dip_deg=plane["dip_deg"],
-                rake_deg=plane["rake_deg"],
-                moment_n_m=(
-                    rigidity_pa * slip_m.ravel() * length * width * 1e6
-                ).reshape(slip_m.shape),
-                rupture_speed_fraction=sources.rupture_speed_fraction(
-                    depth, rupture["hypocentre_depth_km"]
-                ),
-                stress_drop_bars=np.array(plane["stress_drop_bars"])[:, None],
-            )
-        )
+        speed, density = NEW_ZEALAND.properties_at(table)
+        # Rigidity in Pa, slip in m and area in m^2.
+        moment = 1e15 * density * speed**2 * slip_m.ravel() * table.area_km2
+        planes.append(dataclasses.replace(table, moment_n_m=moment))
     whole = sources.concatenate(planes)
     return whole.where(whole.moment_n_m > 0.0)

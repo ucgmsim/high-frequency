@@ -3,7 +3,7 @@
 import numpy as np
 from numpy.typing import ArrayLike
 
-from hf_simulation.types import Array
+from hf_simulation.types import Array, Vector
 
 
 def _checked(
@@ -28,3 +28,16 @@ def _checked(
         wanted = " and ".join(["finite", *limits])
         raise ValueError(f"{name} must be {wanted}, got {array[index]}{where}")
     return array
+
+
+def _checked_knots(name: str, values: ArrayLike, *, count: int = 1) -> Vector:
+    """Return the values as floats, or raise an error if they do not go up from zero.
+
+    There must be `count` of them or more.
+    """
+    knots = _checked(name, values)
+    if knots.ndim != 1 or len(knots) < count:
+        raise ValueError(f"{name} must be a row of {count} or more")
+    if knots[0] != 0.0 or np.any(np.diff(knots) <= 0.0):
+        raise ValueError(f"{name} must increase from zero")
+    return knots

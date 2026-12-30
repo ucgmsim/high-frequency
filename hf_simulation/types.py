@@ -19,6 +19,15 @@ type Array3D = np.ndarray[tuple[int, int, int], np.dtype[np.float64]]
 type Array4D = np.ndarray[tuple[int, int, int, int], np.dtype[np.float64]]
 """Floats with four axes."""
 
+type Floats = np.ndarray[tuple[Any, ...], np.dtype[np.floating]]
+"""Floats with any number of axes, in single or double precision."""
+
+type Grid = np.ndarray[tuple[int, int, int], np.dtype[np.floating]]
+"""Values at (easting, northing, depth), in single or double precision."""
+
+type GridIndices = np.ndarray[tuple[Any, ...], np.dtype[np.int64]]
+"""Positions in a grid as if it had one axis. They can be larger than 2^31."""
+
 type Indices = np.ndarray[tuple[int], np.dtype[np.intp]]
 """Positions in an array with one axis."""
 
