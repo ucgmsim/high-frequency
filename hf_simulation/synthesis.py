@@ -57,11 +57,11 @@ def _low_rank(
     level = np.sqrt((spectra**2).mean(0))
     size = np.sqrt(((spectra / level) ** 2).mean(1, keepdims=True))
     scaled = spectra / level / size
-    # If scaled = Q R then R has the same singular values and right vectors. R is at most
-    # `COARSE` square, where `scaled` has a row for each source.
-    _, value, right = np.linalg.svd(np.linalg.qr(scaled, mode="r"), full_matrices=False)
-    rank = np.count_nonzero(value > TOLERANCE * value[0])
-    right = right[:rank]
+    # The right singular vectors are the eigenvectors of scaled^T scaled, which is `COARSE`
+    # square, where `scaled` has a row for each source. The eigenvalues are the squares of
+    # the singular values, smallest first. Those that are kept are far above rounding.
+    value, vector = np.linalg.eigh(scaled.T @ scaled)
+    right = vector.T[value > TOLERANCE**2 * value[-1]][::-1]
     # A singular vector's sign is arbitrary. Fixing it makes a seed give one record.
     peak = np.abs(right).argmax(1)[:, None]
     right *= np.sign(np.take_along_axis(right, peak, 1))

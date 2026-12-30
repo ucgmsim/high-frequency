@@ -14,12 +14,15 @@ WEIGHT = WEIGHT / 2.0  # so that the weights add to one
 def _moment_tensor(strike: Array, dip: Array, rake: Array) -> Array:
     """Calculate the moment tensor of a unit double couple. Angles are in radians.
 
-    The axes are (north, east, down). Each tensor is a row of nine values.
+    The axes are (north, east, down). Each tensor is a row of nine values. The angles
+    broadcast.
     """
     cs, ss, cd, sd = np.cos(strike), np.sin(strike), np.cos(dip), np.sin(dip)
     cr, sr = np.cos(rake), np.sin(rake)
-    normal = np.stack([-sd * ss, sd * cs, -cd], -1)
-    slip = np.stack([cr * cs + sr * cd * ss, cr * ss - sr * cd * cs, -sr * sd], -1)
+    normal = -sd * ss, sd * cs, -cd
+    slip = cr * cs + sr * cd * ss, cr * ss - sr * cd * cs, -sr * sd
+    # The angles can each have their own axis.
+    normal, slip = (np.stack(np.broadcast_arrays(*v), -1) for v in (normal, slip))
     couple = normal[..., :, None] * slip[..., None, :]
     return (couple + couple.swapaxes(-1, -2)).reshape(*couple.shape[:-2], 9)
 
@@ -56,13 +59,12 @@ def _horizontals(
     mechanisms, which = np.unique([strike, dip, rake], axis=1, return_inverse=True)
     which = which.ravel()  # numpy 2.0 adds an axis
     offset = cone * NODE
-    dip_offset, strike_offset, rake_offset = (
-        grid.ravel() for grid in np.meshgrid(offset, offset, offset, indexing="ij")
-    )
-    strikes, dips, rakes = mechanisms[..., None]
+    # One axis for each angle, (mechanism, dip, strike, rake), so that each sine and cosine
+    # is worked out for 5 angles and not for all 125 sets of three.
+    strikes, dips, rakes = mechanisms[..., None] + offset
     tensors = _moment_tensor(
-        strikes + strike_offset, dips + dip_offset, rakes + rake_offset
-    )
+        strikes[:, None, :, None], dips[:, :, None, None], rakes[:, None, None, :]
+    ).reshape(len(strikes), -1, 9)
     share = np.kron(np.kron(WEIGHT, WEIGHT), WEIGHT)
     # The mean of T T^T for each mechanism: sum over k of share_k T_k T_k^T.
     mechanism = (share[:, None] * tensors).mT @ tensors

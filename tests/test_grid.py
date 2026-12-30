@@ -316,16 +316,28 @@ def crust(draw: st.DrawFn) -> tuple[np.ndarray, np.ndarray]:
 
 @UNTIMED
 @given(knots=crust(), depth=st.floats(3.0, 30.0), slant=st.floats(0.0, 1.5))
+@example(
+    (
+        np.array([0.0, 0.3, 1.0, 3.0, 10.0, 60.0]),
+        np.array([0.5, 1.5, 2.5, 3.5, 3.5, 3.5]),
+    ),
+    3.0,
+    0.0,
+)
 def test_flat_ground_agrees_with_layers(
     knots: tuple[np.ndarray, np.ndarray], depth: float, slant: float
 ) -> None:
     # `Layers` finds the direct ray by Snell's law. That is one of the paths Fermat's
     # principle permits, so it is never the quicker, and near the source it is the same.
+    fine = np.concatenate([np.arange(0.0, 4.0, 0.05), np.arange(4.0, 61.0)])
+    # The grid is linear in slowness and Q between its levels, so the layers are as well.
+    # Layers that are linear in speed are faster ground, by up to 0.2%.
     step = 0.02
     middle = np.arange(step / 2, 60.0, step)
-    speed = np.interp(middle, *knots)
-    layers = hf.Layers(np.full(middle.size, step), speed, 0 * speed + 2.7, 50.0 * speed)
-    fine = np.concatenate([np.arange(0.0, 4.0, 0.05), np.arange(4.0, 61.0)])
+    at_levels = np.interp(fine, *knots)
+    speed = 1.0 / np.interp(middle, fine, 1.0 / at_levels)
+    q = np.interp(middle, fine, 50.0 * at_levels)
+    layers = hf.Layers(np.full(middle.size, step), speed, 0 * speed + 2.7, q)
 
     def rock(east: np.ndarray, north: np.ndarray, down: np.ndarray) -> np.ndarray:
         return np.interp(down, *knots)
@@ -846,15 +858,20 @@ def test_a_grid_that_cannot_be_right_is_refused(changes: dict, message: str) -> 
 
 @pytest.mark.parametrize("name", ["slowness_s_km", "qs"])
 @pytest.mark.parametrize("value", [np.nan, 0.0, -1.0])
-def test_a_bad_value_is_found_when_a_ray_crosses_it(name: str, value: float) -> None:
+@pytest.mark.parametrize("columns", [5, 6])
+def test_a_bad_value_is_found_when_a_ray_crosses_it(
+    name: str, value: float, columns: int
+) -> None:
+    # NaN sends a ray nowhere. That must not index outside the grid, whatever its shape.
     medium = make_medium(lambda *_: np.float64(3.0), step_km=40.0)
-    bad = np.full_like(medium.qs, value)
+    grids = {n: np.ones((columns, columns, LEVELS.size)) for n in GRIDS}
+    grids[name] *= value
     source = sources_at(np.array([[1.0], [1.0], [10.0]]))
     with (
         np.errstate(all="ignore"),
         pytest.raises(ValueError, match="more than zero"),
     ):
-        dataclasses.replace(medium, **{name: bad}).trace(source, STATION)
+        dataclasses.replace(medium, **grids).trace(source, STATION)
 
 
 @pytest.mark.parametrize(

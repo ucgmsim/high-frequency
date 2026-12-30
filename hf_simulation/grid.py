@@ -311,8 +311,10 @@ class GridMedium:
         west, south = origin
         x = np.clip(east / self.step_km, -west, nx - 1.0 - west)
         y = np.clip(north / self.step_km, -south, ny - 1.0 - south)
-        i = np.minimum(np.floor(x), nx - 2.0 - west)
-        j = np.minimum(np.floor(y), ny - 2.0 - south)
+        # `fmin` gives a real column to a point that bad ground has sent to NaN. Its place
+        # stays NaN, so `trace` still finds it.
+        i = np.fmin(np.floor(x), nx - 2.0 - west)
+        j = np.fmin(np.floor(y), ny - 2.0 - south)
         levels = np.asarray(self.depth_km, points.dtype)
         k = np.searchsorted(levels[1:-1], depth, side="right")
         height = np.diff(levels)[k]
@@ -374,10 +376,14 @@ class GridMedium:
         )
         steps = np.diff(rays)
         length = _norm(steps)
-        # The nodes are too far apart to sum over, so sample evenly between them.
-        within = (np.arange(SAMPLES, dtype=WORKING) + 0.5) / SAMPLES
-        samples = rays[..., :-1, None] + steps[..., None] * within
-        slowness, qs = self._read(samples, self.slowness_s_km, self.qs, origin=origin)
+        # The nodes are too far apart to sum over, so sample evenly between them. Take one
+        # sample of each step at a time, because all of them do not fit in the cache.
+        slowness, loss = np.zeros((2, *length.shape), WORKING)
+        for sample in range(SAMPLES):
+            points = rays[..., :-1] + steps * ((sample + 0.5) / SAMPLES)
+            read, qs = self._read(points, self.slowness_s_km, self.qs, origin=origin)
+            slowness += read / SAMPLES
+            loss += read / qs / SAMPLES
         # A step's direction is the ray's at its middle, so continue the turn from the
         # second step to the first back to the source.
         first, second = np.moveaxis(steps[..., :2] / length[:, :2], -1, 0)
@@ -385,8 +391,8 @@ class GridMedium:
         return np.stack(
             [
                 length.sum(1),
-                (length * slowness.mean(-1)).sum(1),
-                (length * (slowness / qs).mean(-1)).sum(1),
+                (length * slowness).sum(1),
+                (length * loss).sum(1),
                 *(first + back * (first - second)),
             ]
         ).astype(float)
