@@ -1,0 +1,488 @@
+"""Rays through a 3-D model of the ground.
+
+`GridMedium` is a `Medium`, so it can take the place of the 1-D `Layers`. It holds the
+ground on a grid, and finds each ray by bending. The ground just under a station matters
+more and changes faster, so each station also has a `Column` of its own, for the site gain.
+
+The caller makes the grid. Depths are below the ground, as in the 1-D model, so the ground
+is flat here. See PHYSICS.md, section 5.
+"""
+
+import dataclasses
+import functools
+
+import numpy as np
+import pyproj
+
+from hf_simulation._checks import _checked
+from hf_simulation.medium import Rays, Station
+from hf_simulation.sources import Sources
+
+NODES = 80
+"""Points along a ray, its ends included.
+
+On 200 m columns of the New Zealand model, 40 nodes double the largest 1% of the errors in
+travel time. More than 80 do not help: they follow each cell more closely, so there are
+more ways for a ray to stop before it is the quickest."""
+SAMPLES = 4
+"""Points at which the sums along the finished ray are taken between two nodes.
+
+With 32, travel time changes by less than 0.03%, and t* by less than 0.3%."""
+BOW = 0.2
+"""Sag of the arc that a ray starts from, over its range.
+
+Bending finds the quickest ray near its start. A straight start stays in the slow ground of
+a basin: 10% of the rays then take over 16% longer than the quickest. The error is smallest
+from 0.2 to 0.25."""
+MAX_ITERATIONS = 30
+BLOCK = 200
+"""Rays bent at once. Many more do not fit in a core's cache."""
+TOLERANCE_S = 0.005
+"""A ray has settled when a step shortens its travel time by less than this."""
+WORKING = np.float32
+"""Type of a ray's coordinates, which start at the station. This is a millimetre at 10 km,
+and the arithmetic is a third faster than in double precision."""
+
+
+@dataclasses.dataclass(frozen=True)
+class Column:
+    """The ground under a station.
+
+    Parameters
+    ----------
+    depth_km : np.ndarray
+        Depth of each level, from zero down.
+    slowness_s_km : np.ndarray
+        One over the shear-wave speed at each level.
+    density_g_cm3 : np.ndarray
+        Density at each level.
+    """
+
+    depth_km: np.ndarray
+    slowness_s_km: np.ndarray
+    density_g_cm3: np.ndarray
+
+    def __post_init__(self) -> None:
+        """Make sure that the levels and values are correct."""
+        _check_levels(self.depth_km)
+        for name in ("slowness_s_km", "density_g_cm3"):
+            if np.shape(_checked(name, getattr(self, name), above=0.0)) != np.shape(
+                self.depth_km
+            ):
+                raise ValueError("Column needs one value of each property per level")
+
+    def sums(self) -> tuple[np.ndarray, np.ndarray]:
+        """Sum time, and density over time, from the surface to each level.
+
+        Returns
+        -------
+        time_s : np.ndarray
+            Shear-wave travel time to each level.
+        mass : np.ndarray
+            Integral of density over that time.
+        """
+        time = np.diff(self.depth_km) * _middles(self.slowness_s_km)
+        mass = time * _middles(self.density_g_cm3)
+        return np.append(0.0, np.cumsum(time)), np.append(0.0, np.cumsum(mass))
+
+    @property
+    def vs30(self) -> float:
+        """float: Time-averaged shear-wave speed of the top 30 m, in m/s."""
+        if self.depth_km[-1] < 0.03:
+            raise ValueError("Vs30 needs a column of at least 30 m")
+        time, _ = self.sums()
+        return float(30.0 / np.interp(0.03, self.depth_km, time))
+
+
+@dataclasses.dataclass(frozen=True)
+class GridMedium:
+    """A 3-D model of the ground, linear between the points of a grid.
+
+    Beyond its edges, the model continues with the values at the edge.
+
+    The three grids can be larger than one process should hold, so nothing here copies them
+    or reads them from end to end. They can be single precision, read-only, memory-mapped
+    or in shared memory. Thus their values have no check until a ray crosses them. They
+    must be finite and more than zero.
+
+    Parameters
+    ----------
+    crs : pyproj.CRS
+        The projected CRS of the grid, in metres.
+    corner_km : tuple of float
+        Easting and northing of the first column.
+    step_km : float
+        Distance between columns, the same both ways.
+    depth_km : np.ndarray
+        Depth of each level below the ground, from zero down. The spacing can vary.
+    slowness_s_km : np.ndarray
+        One over the shear-wave speed, (easting, northing, depth), in C order.
+    density_g_cm3 : np.ndarray
+        Density, with the same shape and order.
+    qs : np.ndarray
+        Shear-wave quality factor Q0, in Q(f) = Q0 f^x, with the same shape and order.
+    columns : dict
+        The `Column` under each station, by its longitude and latitude.
+    """
+
+    crs: pyproj.CRS
+    corner_km: tuple[float, float]
+    step_km: float
+    depth_km: np.ndarray
+    slowness_s_km: np.ndarray
+    density_g_cm3: np.ndarray
+    qs: np.ndarray
+    columns: dict[tuple[float, float], Column]
+
+    def __post_init__(self) -> None:
+        """Make sure that the grid is correct, except for the values in it."""
+        units = {axis.unit_name for axis in self.crs.axis_info}
+        if not self.crs.is_projected or units != {"metre"}:
+            raise ValueError(
+                f"crs must be projected and in metres, got {self.crs.name}"
+            )
+        # Python's floats, because numpy's would make single precision double.
+        east, north = map(float, _checked("corner_km", self.corner_km))
+        object.__setattr__(self, "corner_km", (east, north))
+        step = float(_checked("step_km", self.step_km, above=0.0))
+        object.__setattr__(self, "step_km", step)
+        _check_levels(self.depth_km)
+        for name in ("slowness_s_km", "density_g_cm3", "qs"):
+            grid = getattr(self, name)
+            if grid.shape != self.slowness_s_km.shape:
+                raise ValueError(
+                    f"{name} has shape {grid.shape}, but slowness_s_km has shape"
+                    f" {self.slowness_s_km.shape}"
+                )
+            if not grid.flags.c_contiguous:
+                raise ValueError(
+                    f"{name} must be contiguous and in C order, or each query would copy"
+                    " it. Use np.ascontiguousarray once, before the workers start"
+                )
+        *across, levels = self.slowness_s_km.shape
+        if len(across) != 2 or min(across) < 2 or levels != len(self.depth_km):
+            raise ValueError(
+                f"The grids have shape {self.slowness_s_km.shape}, but must have at"
+                f" least two columns each way and {len(self.depth_km)} levels"
+            )
+
+    def properties_at(self, sources: Sources) -> tuple[np.ndarray, np.ndarray]:
+        """Find the shear-wave speed and density at each source.
+
+        Parameters
+        ----------
+        sources : Sources
+            The rupture.
+
+        Returns
+        -------
+        vs_km_s : np.ndarray
+            Shear-wave speed at each source.
+        density_g_cm3 : np.ndarray
+            Density at each source.
+        """
+        points = self._points(sources)
+        slowness, density = self._read(points, self.slowness_s_km, self.density_g_cm3)
+        return 1.0 / slowness, density
+
+    def trace(self, sources: Sources, station: Station) -> Rays:
+        """Find a ray of least travel time from each source to the station.
+
+        Parameters
+        ----------
+        sources : Sources
+            The rupture.
+        station : Station
+            The station.
+
+        Returns
+        -------
+        Rays
+            One ray for each source.
+        """
+        starts = self._points(sources)
+        end = self._points(station)
+        blocks = range(0, starts.shape[1], BLOCK)
+        length, time, t_star, *leaving = np.concatenate(
+            [self._follow(starts[:, i : i + BLOCK], end) for i in blocks], axis=1
+        )
+        sums = np.stack([time, t_star])
+        if not np.all(np.isfinite(sums) & (sums >= 0.0)) or np.any(time == 0.0):
+            raise ValueError(
+                "A ray crosses slowness or qs that is not finite and more than zero"
+            )
+        east, north, down = leaving
+        # Grid north is not true north. This is the angle between them at each source.
+        factors = _projection(self.crs.srs).get_factors(
+            sources.longitude_deg, sources.latitude_deg
+        )
+        return Rays(
+            length_km=length,
+            time_s=time,
+            t_star_s=t_star,
+            azimuth_rad=np.arctan2(east, north)
+            + np.radians(factors.meridian_convergence),
+            takeoff_rad=np.arctan2(np.hypot(east, north), down),
+        )
+
+    def site_gain(
+        self,
+        sources: Sources,
+        station: Station,
+        frequency_hz: np.ndarray,
+    ) -> np.ndarray:
+        """Calculate the quarter-wavelength gain of the ground beneath the station.
+
+        As in `hf_simulation.Layers`, the material at the source has no lower limit.
+
+        Parameters
+        ----------
+        sources : Sources
+            The rupture.
+        station : Station
+            The station, one of those with a column.
+        frequency_hz : np.ndarray
+            Frequencies, more than zero.
+
+        Returns
+        -------
+        np.ndarray
+            Gain in amplitude, (source, frequency).
+        """
+        place = station.longitude_deg, station.latitude_deg
+        if place not in self.columns:
+            raise ValueError(f"There is no column under the station at {place}")
+        column = self.columns[place]
+        if sources.depth_km.max() > column.depth_km[-1]:
+            raise ValueError(
+                f"The column at {place} ends at {column.depth_km[-1]:g} km, above a source"
+            )
+        speed, density = (value[:, None] for value in self.properties_at(sources))
+        time, mass = column.sums()
+        quarter = 0.25 / frequency_hz
+        # The depth reached in a quarter period, and the integral of density over time,
+        # down the column to the source's depth and then on at the source's values.
+        bottom = np.interp(sources.depth_km, column.depth_km, time)[:, None]
+        beyond = np.maximum(quarter - bottom, 0.0)
+        inside = beyond == 0.0
+        depth = np.where(
+            inside,
+            np.interp(quarter, time, column.depth_km),
+            sources.depth_km[:, None] + speed * beyond,
+        )
+        weight = np.where(
+            inside,
+            np.interp(quarter, time, mass),
+            np.interp(bottom, time, mass) + density * beyond,
+        )
+        return quarter * np.sqrt(speed * density / (depth * weight))
+
+    def _points(self, places: Sources | Station) -> np.ndarray:
+        """Project to (easting, northing, depth), in km from the first column."""
+        to_grid = _transformer(self.crs.srs)
+        east, north = to_grid.transform(places.longitude_deg, places.latitude_deg)
+        depth = places.depth_km if isinstance(places, Sources) else 0.0
+        columns = np.broadcast_arrays(
+            np.divide(east, 1e3), np.divide(north, 1e3), depth
+        )
+        points = np.stack(columns).reshape(3, -1)
+        points[:2] -= np.array(self.corner_km)[:, None]
+        return points
+
+    def _cells(
+        self, points: np.ndarray, origin: tuple[float, float]
+    ) -> tuple[np.ndarray, list[np.ndarray], np.ndarray]:
+        """Find each point's cell: its corners' indices, the place in it, its height.
+
+        The points are (easting, northing, depth) from `origin`, and the place is from 0
+        to 1 along each. The first three axes of the indices are the corners.
+        """
+        nx, ny, nz = self.slowness_s_km.shape
+        east, north, depth = points
+        x = np.clip((east + origin[0]) / self.step_km, 0.0, nx - 1.0)
+        y = np.clip((north + origin[1]) / self.step_km, 0.0, ny - 1.0)
+        i = np.minimum(np.floor(x), nx - 2.0)
+        j = np.minimum(np.floor(y), ny - 2.0)
+        levels = np.asarray(self.depth_km, points.dtype)
+        k = np.searchsorted(levels[1:-1], depth, side="right")
+        height = np.diff(levels)[k]
+        z = np.clip((depth - levels[k]) / height, 0.0, 1.0)
+        # Indices of 64 bits, because the grids can have more than 2^31 points.
+        first = (i.astype(np.int64) * ny + j.astype(np.int64)) * nz + k
+        corner = np.arange(2)
+        steps = (corner[:, None, None] * ny + corner[:, None]) * nz + corner
+        return np.add.outer(steps, first), [x - i, y - j, z], height
+
+    def _read(
+        self,
+        points: np.ndarray,
+        *grids: np.ndarray,
+        origin: tuple[float, float] = (0.0, 0.0),
+    ) -> list[np.ndarray]:
+        """Interpolate each grid at the points."""
+        corners, place, _ = self._cells(points, origin)
+        read = []
+        for grid in grids:
+            values = _take(grid, corners)
+            for along in place:
+                values = values[0] + along * (values[1] - values[0])
+            read.append(values)
+        return read
+
+    def _slowness_and_gradient(
+        self, points: np.ndarray, origin: tuple[float, float]
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Interpolate the slowness at the points, with its gradient there."""
+        corners, (x, y, z), height = self._cells(points, origin)
+        values = _take(self.slowness_s_km, corners)
+        east = values[1] - values[0]
+        values = values[0] + x * east
+        east = east[0] + y * (east[1] - east[0])
+        north = values[1] - values[0]
+        values = values[0] + y * north
+        down = values[1] - values[0]
+        gradient = [
+            (east[0] + z * (east[1] - east[0])) / self.step_km,
+            (north[0] + z * (north[1] - north[0])) / self.step_km,
+            down / height,
+        ]
+        return values[0] + z * down, np.stack(gradient)
+
+    def _follow(self, starts: np.ndarray, end: np.ndarray) -> np.ndarray:
+        """Bend rays, and sum along them.
+
+        The rows are length, travel time, t*, and the ray's direction at the source as
+        easting, northing, depth.
+        """
+        origin = float(end[0, 0]), float(end[1, 0])
+        shift = np.array([*origin, 0.0])[:, None]
+        rays = self._bend(
+            (starts - shift).astype(WORKING), (end - shift).astype(WORKING), origin
+        )
+        steps = np.diff(rays)
+        length = _norm(steps)
+        # The nodes are too far apart to sum over, so sample evenly between them.
+        within = (np.arange(SAMPLES, dtype=WORKING) + 0.5) / SAMPLES
+        samples = rays[..., :-1, None] + steps[..., None] * within
+        slowness, qs = self._read(samples, self.slowness_s_km, self.qs, origin=origin)
+        # A step's direction is the ray's at its middle, so continue the turn from the
+        # second step to the first back to the source.
+        first, second = np.moveaxis(steps[..., :2] / length[:, :2], -1, 0)
+        back = length[:, 0] / (length[:, 0] + length[:, 1])
+        return np.stack(
+            [
+                length.sum(1),
+                (length * slowness.mean(-1)).sum(1),
+                (length * (slowness / qs).mean(-1)).sum(1),
+                *(first + back * (first - second)),
+            ]
+        ).astype(float)
+
+    def _bend(
+        self, starts: np.ndarray, end: np.ndarray, origin: tuple[float, float]
+    ) -> np.ndarray:
+        """Bend arcs into rays, (axis, source, node), by Fermat's principle.
+
+        The travel time of a chain of nodes acts like the energy of a stretched string,
+        whose tension is the slowness. Each step goes to where the string would rest if
+        the tension and the pull of the slowness gradient stayed as they are. That can
+        overshoot, so a ray keeps a step only if it is quicker, and else tries half of it.
+        """
+        # Close together near the station, where the speed changes most.
+        left = np.linspace(1.0, 0.0, NODES, dtype=WORKING) ** 2
+        rays = end[..., None] + (starts - end)[..., None] * left
+        range_km = np.hypot(*(starts - end)[:2])
+        rays[2] += BOW * range_km[:, None] * 4.0 * left * (1.0 - left)
+        time, move = self._time_and_move(rays, origin)
+        share = np.ones_like(time)
+        bending = np.arange(len(time))
+        for _ in range(MAX_ITERATIONS):
+            trial = rays[:, bending]
+            trial[..., 1:-1] += share[bending, None] * move[:, bending]
+            np.maximum(trial[2], 0.0, out=trial[2])
+            trial_time, trial_move = self._time_and_move(trial, origin)
+            saved = time[bending] - trial_time
+            quicker = saved > 0.0
+            better = bending[quicker]
+            rays[:, better] = trial[:, quicker]
+            move[:, better] = trial_move[:, quicker]
+            time[better] = trial_time[quicker]
+            share[better] = np.minimum(2.0 * share[better], 1.0)
+            share[bending[~quicker]] /= 2.0
+            # Settled if the last step saved little, or if only tiny ones would.
+            settled = np.where(quicker, saved < TOLERANCE_S, share[bending] < 0.05)
+            bending = bending[~settled]
+            if bending.size == 0:
+                break
+        return rays
+
+    def _time_and_move(
+        self, rays: np.ndarray, origin: tuple[float, float]
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Calculate each ray's travel time, and the step that should shorten it."""
+        slowness, gradient = self._slowness_and_gradient(rays, origin)
+        steps = np.diff(rays)
+        length = _norm(steps)
+        middle = _middles(slowness)
+        tension = middle / length
+        force = np.diff(steps * tension)
+        force -= gradient[..., 1:-1] * _middles(length)
+        # Only across the ray, or the nodes would slide along it and bunch up.
+        along = rays[..., 2:] - rays[..., :-2]
+        along /= _norm(along)
+        force -= _dot(force, along) * along
+        move = _rest(tension, force)
+        move -= _dot(move, along) * along
+        return (length * middle).sum(-1), move
+
+
+def _check_levels(depth_km: np.ndarray) -> None:
+    """Make sure that there are levels, and that they go down from zero."""
+    _checked("depth_km", depth_km)
+    if len(depth_km) < 2 or depth_km[0] != 0.0 or np.any(np.diff(depth_km) <= 0.0):
+        raise ValueError("depth_km must have two or more levels that go down from zero")
+
+
+@functools.cache
+def _transformer(srs: str) -> pyproj.Transformer:
+    """Make the conversion from longitude and latitude, which is slow to make."""
+    return pyproj.Transformer.from_crs("EPSG:4326", srs, always_xy=True)
+
+
+@functools.cache
+def _projection(srs: str) -> pyproj.Proj:
+    """Make the projection, which is slow to make."""
+    return pyproj.Proj(srs)
+
+
+def _take(grid: np.ndarray, indices: np.ndarray) -> np.ndarray:
+    """Read values at flat indices, in the grid's memory and not from a copy."""
+    return np.asarray(grid).reshape(-1).take(indices)
+
+
+def _dot(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Multiply vectors whose components are along the first axis."""
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _norm(vectors: np.ndarray) -> np.ndarray:
+    """Calculate the lengths of vectors whose components are along the first axis."""
+    return np.sqrt(_dot(vectors, vectors))
+
+
+def _middles(values: np.ndarray) -> np.ndarray:
+    """Average each pair of neighbours along the last axis."""
+    return 0.5 * (values[..., 1:] + values[..., :-1])
+
+
+def _rest(tension: np.ndarray, force: np.ndarray) -> np.ndarray:
+    """Find where strings, held at both ends, come to rest under a force on their nodes.
+
+    The pull in a string, tension times stretch, drops by the force at each node. That
+    leaves one unknown, the pull at the start, and the stretches must sum to zero.
+    """
+    dropped = np.zeros((*force.shape[:-1], tension.shape[-1]), force.dtype)
+    np.cumsum(force, axis=-1, out=dropped[..., 1:])
+    slack = 1.0 / tension
+    start = (dropped * slack).sum(-1) / slack.sum(-1)
+    return np.cumsum((start[..., None] - dropped) * slack, axis=-1)[..., :-1]

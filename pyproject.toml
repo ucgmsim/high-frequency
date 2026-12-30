@@ -16,7 +16,12 @@ dependencies = ["numpy>=2", "pyproj>=3.7"]
 [tool.setuptools_scm]
 
 [project.optional-dependencies]
-test = ["hypothesis>=6.151.0", "pytest>=9.0.2", "pytest-cov>=7.0.0"]
+test = [
+  "eikonalfm>=0.9.9", # an independent solver, to check the rays of GridMedium
+  "hypothesis>=6.151.0",
+  "pytest>=9.0.2",
+  "pytest-cov>=7.0.0",
+]
 
 [dependency-groups]
 dev = ["deptry", "npdlint", "ruff", "ty"]

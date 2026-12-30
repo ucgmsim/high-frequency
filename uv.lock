@@ -160,6 +160,44 @@ wheels = [
 ]
 
 [[package]]
+name = "eikonalfm"
+version = "0.9.9"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/99/21/98187639d6bef39ea2561fcd089d7bf0b5d0b4b995cfaf4a4472ed0a483b/eikonalfm-0.9.9.tar.gz", hash = "sha256:9f134748ec7a49bc32ccc851a9847f9249a3b89ee88b83bc11a08a20453a1626", size = 18039, upload-time = "2026-09-30T23:57:50.383Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/99/0b/78045aa91bb35e63410028c7c1ef314743116ebbab8c2bda7fd8171a13f7/eikonalfm-0.9.9-cp312-cp312-macosx_10_13_universal2.whl", hash = "sha256:aa668ef7361d643641f8ebe1c0ff2e01a3fde46ebf533b289f03fe020289e61e", size = 50085, upload-time = "2026-09-30T23:57:09.773Z" },
+    { url = "https://files.pythonhosted.org/packages/7b/84/b2cec9d4154ebf19c929c8a11fa321c084bbc902bd5c090ca2d18e85ccdd/eikonalfm-0.9.9-cp312-cp312-macosx_10_13_x86_64.whl", hash = "sha256:7cd95fc9da74ae027d1b6b91a7000224fad4e1e89112fbe3aa7f326d0f32aacf", size = 34057, upload-time = "2026-09-30T23:57:10.606Z" },
+    { url = "https://files.pythonhosted.org/packages/fe/f6/e9eabebb3c6b69fbf75b7967be445c590f6188fc2a283a3ee2ec3967e551/eikonalfm-0.9.9-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:358d2a46e65cef8f1ad065774eec6cad17c994badad2b833ab13d45491c1ddb5", size = 33389, upload-time = "2026-09-30T23:57:11.334Z" },
+    { url = "https://files.pythonhosted.org/packages/c2/f4/d19c6efa51c24b596f15cc86f31e1468f2e18e8bd905b87b9de23c0b6754/eikonalfm-0.9.9-cp312-cp312-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:65ff5a743196deee998670f778362325cc211a684b663e87989f5382e9f94879", size = 175748, upload-time = "2026-09-30T23:57:12.077Z" },
+    { url = "https://files.pythonhosted.org/packages/4b/d4/f720abec0fde9a598db5e15a235e96beb8fa4374d5e5e5e2003bdcabbb5f/eikonalfm-0.9.9-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:31ffc206b0dae571e6122ff52cba9f4935d5ed644b6b19c4c3fc3ed3bf003b6f", size = 177498, upload-time = "2026-09-30T23:57:12.975Z" },
+    { url = "https://files.pythonhosted.org/packages/71/36/8de6c274fa59f85aae1922b042fbdec9c0b74aa01a575f44b5de6d12de3e/eikonalfm-0.9.9-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:c3fd765a088f2c42cd9864003ecab6005bbfa854f0bacd5f3d94d762376ee2a8", size = 1149609, upload-time = "2026-09-30T23:57:14.011Z" },
+    { url = "https://files.pythonhosted.org/packages/7f/c6/43fdb85f286970d2e9ed35f6cab9e614920e09c1ade1f3bef79d94e96d2a/eikonalfm-0.9.9-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:9a97a3f29a92320b9667adc74e58a1dd3655aec9847d8586ff27b4b7c3400a6c", size = 1203746, upload-time = "2026-09-30T23:57:15.118Z" },
+    { url = "https://files.pythonhosted.org/packages/ec/7a/da247ff1ca433f8b5b25254066f282ae1a83f90558928eba7a493b95db82/eikonalfm-0.9.9-cp312-cp312-win32.whl", hash = "sha256:eb03d07cad7d438052e897d96642d5efe41f453df5a12597d0f1436fd8444fa6", size = 31904, upload-time = "2026-09-30T23:57:16.246Z" },
+    { url = "https://files.pythonhosted.org/packages/3a/e3/a3689b57855eec10c92fa95040283defc2be35448fe73f1a6b993ef41b17/eikonalfm-0.9.9-cp312-cp312-win_amd64.whl", hash = "sha256:9540d1db9ac6fcc75712cf7e1d5e6dd7f1529facd6745992a94eb51a5d5f0231", size = 34637, upload-time = "2026-09-30T23:57:16.964Z" },
+    { url = "https://files.pythonhosted.org/packages/a4/02/c0646cb75cb2f2bc4d5caf7346fa27902441d92b08204d894847fb8891e1/eikonalfm-0.9.9-cp313-cp313-macosx_10_13_universal2.whl", hash = "sha256:69e94f9eded03921ef5df5463e5243111dd676e71282a0c1aa624d3325874983", size = 50074, upload-time = "2026-09-30T23:57:17.686Z" },
+    { url = "https://files.pythonhosted.org/packages/0d/1b/c642c074ca6e93d8b102dc129921800c1283ae9338186ccfe9f55b5ca931/eikonalfm-0.9.9-cp313-cp313-macosx_10_13_x86_64.whl", hash = "sha256:b5358f5029560845bb20ee4ee32c0b75f4f08191aa000704a8d66553842bf432", size = 34052, upload-time = "2026-09-30T23:57:18.669Z" },
+    { url = "https://files.pythonhosted.org/packages/a4/9b/a5d2e6c48e9d52802ed2df0e8e38ea472825aa46a1706afb794c4b426040/eikonalfm-0.9.9-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:be51fd1993c7e7d9719e460efc667b8af51fa5aba3603438597085186716fcc1", size = 33371, upload-time = "2026-09-30T23:57:19.401Z" },
+    { url = "https://files.pythonhosted.org/packages/44/f8/00f171a569c3c19a5bd2851ddf0af5e3baa2c0d5821bc662e3acbec513d2/eikonalfm-0.9.9-cp313-cp313-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:de0a2c54845b463b2e46b9dd05f25f3ac2cf62e4db40cbe37e495a2c9d2b1121", size = 175828, upload-time = "2026-09-30T23:57:20.119Z" },
+    { url = "https://files.pythonhosted.org/packages/db/6b/21a8b6061b0ccf2a34d3d090b5f81e5e8057099912972d14547bd960f04a/eikonalfm-0.9.9-cp313-cp313-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:fd125b7b09cf75d3caedc73a1d981d4391348cf53ffa521dfbc436d03f73526b", size = 177574, upload-time = "2026-09-30T23:57:21.035Z" },
+    { url = "https://files.pythonhosted.org/packages/06/fd/89a0b8b24d69951437e455f3c9b34fbb030af7ef69847383e17f5467a6be/eikonalfm-0.9.9-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:ac31a7bc34af6af27a70eaf020c2b2392947c9448ef9143f380ba1aa15aa6a33", size = 1149535, upload-time = "2026-09-30T23:57:22.102Z" },
+    { url = "https://files.pythonhosted.org/packages/8a/70/37702b910910445895b7f6d641b68ebe8e71cd4b8781c3ac1b3ba4f3cf06/eikonalfm-0.9.9-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:83cc58f6b5679c47f4b87dcb6c3239283142c60d4e22334051644e3592189550", size = 1203711, upload-time = "2026-09-30T23:57:23.367Z" },
+    { url = "https://files.pythonhosted.org/packages/c1/9e/2186911402eb067916f2f30d66b2f13bd622d0a62ed0f27f7b80ee359ee1/eikonalfm-0.9.9-cp313-cp313-win32.whl", hash = "sha256:3e66204e7aae8b7d25dacd324283b2e83a2573041e93cc442c708b4677eb9c19", size = 31899, upload-time = "2026-09-30T23:57:24.701Z" },
+    { url = "https://files.pythonhosted.org/packages/8e/cc/45536933a3380ee017519508d09ddeba3325429d2d6234219605151edd8a/eikonalfm-0.9.9-cp313-cp313-win_amd64.whl", hash = "sha256:2d65712733f4724ec904899ef69c9870ca30e39eb7807991546c93176beda23f", size = 34623, upload-time = "2026-09-30T23:57:25.454Z" },
+    { url = "https://files.pythonhosted.org/packages/fe/07/fc6d3d3f65f5e7250b937c0f1137c8624c5de91a003a95d99dce8c8dc8e6/eikonalfm-0.9.9-cp314-cp314-macosx_10_15_universal2.whl", hash = "sha256:63af6ad45cd19b7d53c5d2bb8f8d9af7b50f50932ad55336580ec72eebc0dd7a", size = 50076, upload-time = "2026-09-30T23:57:26.391Z" },
+    { url = "https://files.pythonhosted.org/packages/87/e3/e882804db697b7f3c6554e3233f66e5215ba75b61cde473a944fc562b052/eikonalfm-0.9.9-cp314-cp314-macosx_10_15_x86_64.whl", hash = "sha256:0ff382d854aeca6c1b42daacb7354f9bcfaea04a9fc967fff65ad236e70231b3", size = 34115, upload-time = "2026-09-30T23:57:27.172Z" },
+    { url = "https://files.pythonhosted.org/packages/a3/68/0afce2e299278f0bb0250df17f66a2e49cf4b8a6509b5dec47c16cc9eb65/eikonalfm-0.9.9-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:f3f81adfb363c4ffe41c49a893ef9ab7318e9787eed867e4fc4739f0a871e42c", size = 33386, upload-time = "2026-09-30T23:57:27.878Z" },
+    { url = "https://files.pythonhosted.org/packages/da/4d/20b31cec0d351af7f68a5ce14b5ef0c6507085ae6112a4626a6a6a09b88d/eikonalfm-0.9.9-cp314-cp314-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:9916800a86730fa9055259fb3bf8dc29acad6669eda1c8b05e08b9bc5c045e7b", size = 176018, upload-time = "2026-09-30T23:57:28.657Z" },
+    { url = "https://files.pythonhosted.org/packages/3b/f0/c57eed2ff04e73e2e58c881ab0ccce70f2baf0a019672a7d6dfb9a8cc6c7/eikonalfm-0.9.9-cp314-cp314-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:610369246168e6d79219a468cecfb44bfa536de070b6cd63f4936334c3325bd9", size = 177720, upload-time = "2026-09-30T23:57:29.554Z" },
+    { url = "https://files.pythonhosted.org/packages/11/e6/a97fd7cb46e214f64cc9a0657e3ebdad386455b765ac9c074ef71495839b/eikonalfm-0.9.9-cp314-cp314-musllinux_1_2_aarch64.whl", hash = "sha256:19ec4e7bb5964f51181b0019a8e9c1bc90732c53c72678cf02935f6f43f567ad", size = 1149699, upload-time = "2026-09-30T23:57:30.495Z" },
+    { url = "https://files.pythonhosted.org/packages/47/d5/689fd99fde41647b26ad664c1f0dccb25921027f99b942926f4425075856/eikonalfm-0.9.9-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:289dc4d53e3cb427cef9949462aad82ff323763cec5a4be8b9215eedfda1c855", size = 1203871, upload-time = "2026-09-30T23:57:31.542Z" },
+    { url = "https://files.pythonhosted.org/packages/37/45/d5b033022c23838ebd642d6abdc6b87c65381d7d41d73e420a9ebfd46f53/eikonalfm-0.9.9-cp314-cp314-win32.whl", hash = "sha256:2385f60ccabeee67119c1c7e54864eef4a00d6d619368f6bb0b6fe699acdf4a9", size = 32480, upload-time = "2026-09-30T23:57:32.527Z" },
+    { url = "https://files.pythonhosted.org/packages/50/2c/6a3807effcdae7105d585f3a98b46af4696eb52afb5e1f467a1e39b43e95/eikonalfm-0.9.9-cp314-cp314-win_amd64.whl", hash = "sha256:0650fae2d3d48bd490d58bd96ea38dd8f5f651f4cb5a07e9e923188c6ecd02e4", size = 35175, upload-time = "2026-09-30T23:57:33.468Z" },
+]
+
+[[package]]
 name = "hf-simulation"
 source = { editable = "." }
 dependencies = [
@@ -169,6 +207,7 @@ dependencies = [
 
 [package.optional-dependencies]
 test = [
+    { name = "eikonalfm" },
     { name = "hypothesis" },
     { name = "pytest" },
     { name = "pytest-cov" },
@@ -184,6 +223,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "eikonalfm", marker = "extra == 'test'", specifier = ">=0.9.9" },
     { name = "hypothesis", marker = "extra == 'test'", specifier = ">=6.151.0" },
     { name = "numpy", specifier = ">=2" },
     { name = "pyproj", specifier = ">=3.7" },
