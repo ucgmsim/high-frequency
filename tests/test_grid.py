@@ -1,13 +1,15 @@
 """Why the rays through a `GridMedium` are right.
 
-The argument has five parts, and each uses only what the ones before it proved.
+The argument has six parts, and each uses only what the ones before it proved.
 
 1. The grid is read correctly: `properties_at` is exact for what a linear reader can hold.
 2. The sums along a ray are right, wherever the ray is known exactly.
-3. The ray itself is the quickest: no other path beats it, it obeys the symmetries that
-   Fermat's principle has, and its direction is the slope of the travel time.
-4. An eikonal solver, which shares no code or method with this one, agrees.
-5. None of this copies the grid or depends on how it is stored.
+3. The ray itself is the quickest that stays above its source: no other such path beats
+   it, it obeys the symmetries that Fermat's principle has, and its direction is the slope
+   of the travel time. The ground below the source changes nothing.
+4. No ray goes below its source, so far rays are the direct ones and not head waves.
+5. An eikonal solver, which shares no code or method with this one, agrees.
+6. None of this copies the grid or depends on how it is stored.
 
 Parts 1 to 3 use only the public interface.
 """
@@ -24,7 +26,7 @@ from hypothesis import assume, example, given, settings
 from hypothesis import strategies as st
 
 import hf_simulation as hf
-from ground import make_sources, simulate
+from ground import NEW_ZEALAND, make_sources, simulate
 
 NZTM = pyproj.CRS.from_epsg(2193)
 WGS84 = pyproj.Geod(ellps="WGS84")
@@ -257,7 +259,7 @@ def test_rays_in_uniform_rock_are_straight(
     sideways=st.tuples(st.floats(-0.02, 0.02), st.floats(-0.02, 0.02)),
     growth=st.floats(0.0, 0.1),
 )
-@example(np.array([[60.0], [0.0], [2.0]]), 3.0, (0.0, 0.0), 0.1)  # dives, then climbs
+@example(np.array([[60.0], [0.0], [25.0]]), 3.0, (0.0, 0.0), 0.02)  # climbs, and bends
 @example(np.array([[50.0], [0.0], [20.0]]), 3.0, (0.0, 0.02), 0.0)  # swings sideways
 def test_rays_are_circles_where_speed_changes_steadily(
     points: np.ndarray,
@@ -283,11 +285,12 @@ def test_rays_are_circles_where_speed_changes_steadily(
     centre = (apart**2 + top**2 - height**2) / (2.0 * apart)  # from the source
     radius = np.hypot(centre, height)
     first, last = np.arctan2(height, -centre), np.arctan2(top, apart - centre)
-    # The arc must be in the ground, or it is not the quickest path that stays there.
+    # The arc must be between the surface and the source, or it is not the quickest path
+    # that stays there.
     turn = first + (last - first) * np.linspace(0.0, 1.0, 50)[:, None]
     along, up = centre + radius * np.cos(turn), radius * np.sin(turn) - height
     arc = points[:, None] + plane[:, None] * along + normal[:, None, None] * up
-    assume(arc[2].min() > -1e-3)
+    assume(arc[2].min() > -1e-3 and np.all(arc[2].max(axis=0) < points[2] + 1e-3))
 
     def rock(*mesh: np.ndarray) -> np.ndarray:
         growth = sum(slope * axis for slope, axis in zip(gradient, mesh, strict=True))
@@ -387,7 +390,7 @@ def test_no_ray_breaks_the_limits_of_the_ground_even_where_it_is_rough(
 
 @st.composite
 def detours(draw: st.DrawFn, points: np.ndarray) -> np.ndarray:
-    """A path from each source to the station that wanders by up to half its range."""
+    """A path above each source to the station that wanders by up to half its range."""
     chord = np.linalg.norm(points, axis=0)
     way = np.linspace(0.0, 1.0, 400)
     size = st.floats(-0.25, 0.25)
@@ -395,7 +398,7 @@ def detours(draw: st.DrawFn, points: np.ndarray) -> np.ndarray:
     for wave in (1, 2):
         push = np.array(draw(st.tuples(size, size, size))) / wave
         path = path + push[:, None, None] * chord[:, None] * np.sin(np.pi * wave * way)
-    path[2] = np.maximum(path[2], 0.0)
+    path[2] = np.clip(path[2], 0.0, points[2][:, None])
     return path
 
 
@@ -421,6 +424,9 @@ def test_direction_is_the_slope_of_the_travel_time(
     points = np.maximum(points, [[-np.inf], [-np.inf], [4.0]])
     assume(np.all(np.linalg.norm(points, axis=0) > 10.0))
     rays = medium.trace(sources_at(points), STATION)
+    # A ray that runs along the floor at its source is held up by it, so its time has a
+    # different slope with depth.
+    climbs = directions(rays, points)[2] < -0.1
     ways = [
         [np.cos(bearing), np.sin(bearing), 0.0],
         [-np.sin(bearing), np.cos(bearing), 0.0],
@@ -435,7 +441,9 @@ def test_direction_is_the_slope_of_the_travel_time(
             for sign in (1.0, -1.0)
         )
         slope = speed * (ahead - behind) / (2.0 * step)
-        np.testing.assert_allclose(-slope, way @ directions(rays, points), atol=0.05)
+        np.testing.assert_allclose(
+            -slope[climbs], (way @ directions(rays, points))[climbs], atol=0.05
+        )
 
 
 @UNTIMED
@@ -503,8 +511,9 @@ def test_moving_the_world_does_not_change_the_rays(
     away = points + np.array([*shift, 0.0])[:, None]
     rays = medium.trace(sources_at(points), STATION)
     found = moved.trace(sources_at(away), station_at(*shift))
-    for name in ("time_s", "length_km", "t_star_s", "takeoff_rad"):
+    for name in ("time_s", "length_km", "t_star_s"):
         np.testing.assert_allclose(getattr(found, name), getattr(rays, name), rtol=2e-3)
+    np.testing.assert_allclose(found.takeoff_rad, rays.takeoff_rad, atol=0.02)
 
 
 @UNTIMED
@@ -582,7 +591,80 @@ def test_faster_ground_is_never_slower(
     assert np.all(after.time_s <= 1.001 * before.time_s)
 
 
-# --- 4. An eikonal solver agrees ------------------------------------------------------
+# --- 4. No ray goes below its source --------------------------------------------------
+
+
+@UNTIMED
+@given(
+    ground=rough_ground(),
+    below=rough_ground(),
+    points=places(),
+    level=st.integers(5, LEVELS.size - 2),
+)
+def test_the_ground_below_a_source_changes_nothing(
+    ground: Field, below: Field, points: np.ndarray, level: int
+) -> None:
+    # The sources are at or above a level, and everything under it changes.
+    points = np.minimum(points, [[np.inf], [np.inf], [LEVELS[level]]])
+    medium, other = make_medium(ground, step_km=10.0), make_medium(below, step_km=10.0)
+    under = LEVELS > LEVELS[level]
+    changed = dataclasses.replace(
+        medium,
+        **{
+            name: np.where(under, getattr(other, name), getattr(medium, name))
+            for name in GRIDS
+        },
+    )
+    rays = medium.trace(sources_at(points), STATION)
+    found = changed.trace(sources_at(points), STATION)
+    assert np.all(rays.takeoff_rad >= np.pi / 2.0)
+    for field in dataclasses.fields(hf.Rays):
+        np.testing.assert_array_equal(
+            getattr(found, field.name), getattr(rays, field.name)
+        )
+
+
+def new_zealand() -> hf.GridMedium:
+    """The production layers on a grid 700 km across."""
+    levels = np.concatenate(
+        [np.arange(0, 20) / 20, np.arange(4, 24) / 4, np.arange(6.0, 61.0)]
+    )
+    samples = np.union1d(np.arange(12001) / 200, levels)
+    weights = hf.level_weights(samples, levels)
+    layer = NEW_ZEALAND.index(np.maximum(samples, 1e-6))
+    slowness = weights @ (1.0 / NEW_ZEALAND.vs_km_s)[layer]
+    loss = weights @ (1.0 / (NEW_ZEALAND.vs_km_s * NEW_ZEALAND.qs))[layer]
+    return make_medium(
+        lambda *_: 1.0 / slowness,
+        lambda *_: slowness / loss,
+        step_km=50.0,
+        reach_km=350.0,
+        levels_km=levels,
+    )
+
+
+def test_far_rays_are_direct_and_not_head_waves() -> None:
+    # `Layers` traces the direct ray. Without a floor at the source, rays past 100 km dive
+    # to the Moho, and at 300 km are up to 12% early with 21% less t*.
+    depth, away = np.meshgrid(np.arange(5.5, 38.6), np.arange(10.0, 301.0, 10.0))
+    # The levels blur each jump in speed over 1 km, so keep the sources out of that.
+    clear = np.all([np.abs(depth - jump) > 1.0 for jump in (12.0, 27.0, 39.0)], axis=0)
+    depth, away = depth[clear], away[clear]
+    source = sources_at(np.stack([0.0 * away, away, depth]))
+    found = new_zealand().trace(source, STATION)
+    direct = NEW_ZEALAND.trace(source, STATION)
+    late = found.time_s / direct.time_s - 1.0
+    more = found.t_star_s / direct.t_star_s - 1.0
+    # A head wave is early, and loses less on its way.
+    assert late.min() > -1e-3
+    assert more.min() > -0.01
+    # Bending stops early for a few rays, so they are late.
+    for error in (late, more):
+        assert np.quantile(error, 0.95) < 0.005
+        assert error.max() < 0.02
+
+
+# --- 5. An eikonal solver agrees ------------------------------------------------------
 
 
 def first_arrivals(medium: hf.GridMedium, station: tuple[int, int]) -> np.ndarray:
@@ -601,10 +683,23 @@ def first_arrivals(medium: hf.GridMedium, station: tuple[int, int]) -> np.ndarra
 def times_and_first_arrivals(
     medium: hf.GridMedium, east_km: float, nodes: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Places of some grid points (axis, source), their rays' times and first arrivals."""
+    """Places of some grid points (axis, source), their rays' times and first arrivals.
+
+    The first arrivals are through the ground above each source, as the rays are."""
     middle = medium.slowness_s_km.shape[0] // 2
     column = middle + round(east_km / medium.step_km)
-    first = first_arrivals(medium, (column, middle))[tuple(nodes)]
+    first = np.empty(nodes.shape[1])
+    for level in np.unique(nodes[2]):
+        above = dataclasses.replace(
+            medium,
+            depth_km=medium.depth_km[: level + 1],
+            **{
+                name: np.ascontiguousarray(getattr(medium, name)[..., : level + 1])
+                for name in GRIDS
+            },
+        )
+        here = nodes[2] == level
+        first[here] = first_arrivals(above, (column, middle))[tuple(nodes[:, here])]
     steps = np.array([medium.step_km, medium.step_km, medium.depth_km[1]])
     points = (nodes - np.array([middle, middle, 0])[:, None]) * steps[:, None]
     rays = medium.trace(sources_at(points), station_at(east_km))
@@ -617,11 +712,15 @@ def test_times_are_first_arrivals_in_smooth_ground(ground: Field, seed: int) -> 
     medium = make_medium(
         ground, step_km=1.0, reach_km=40.0, levels_km=np.arange(0.0, 41.0)
     )
-    nodes = np.random.default_rng(seed).integers(
-        [[0], [0], [2]], [[81], [81], [26]], (3, 50)
-    )
+    rng = np.random.default_rng(seed)
+    nodes = rng.integers([[0], [0], [0]], [[81], [81], [5]], (3, 50))
+    nodes[2] = rng.integers(2, 26, 5)[nodes[2]]  # a solution for each depth is slow
     _, time, first = times_and_first_arrivals(medium, 0.0, nodes)
-    np.testing.assert_allclose(time, first, rtol=1e-3)
+    # The slowness gradient stops at the floor, so a few rays stick before the quickest.
+    late = time / first - 1.0
+    assert late.min() > -1e-3
+    assert np.quantile(late, 0.9) < 1e-3
+    assert late.max() < 0.01
 
 
 def basin_lateness(east_km: float) -> tuple[np.ndarray, np.ndarray]:
@@ -632,7 +731,9 @@ def basin_lateness(east_km: float) -> tuple[np.ndarray, np.ndarray]:
         basin, step_km=0.2, reach_km=20.0, levels_km=np.arange(0.0, 15.1, 0.2)
     )
     rng = np.random.default_rng(0)
-    nodes = rng.integers([[0], [0], [5]], [[201], [201], [70]], (3, 1000))
+    nodes = rng.integers([[0], [0], [0]], [[201], [201], [6]], (3, 1000))
+    # All are below the basin. A source in it is held in slow ground by the floor.
+    nodes[2] = np.array([12, 16, 24, 36, 52, 69])[nodes[2]]
     points, time, first = times_and_first_arrivals(medium, east_km, nodes)
     end = np.array([east_km, 0.0, 0.0])[:, None]
     way = np.linspace(0.0, 1.0, 400)
@@ -664,7 +765,7 @@ def test_beside_a_cliff_rays_can_miss_the_first_arrival(east_km: float) -> None:
     assert np.all(over_straight < 1.12)
 
 
-# --- 5. The grid stays where it is ----------------------------------------------------
+# --- 6. The grid stays where it is ----------------------------------------------------
 
 
 @UNTIMED
@@ -685,7 +786,9 @@ def test_how_the_grid_is_stored_changes_nothing(
     for name in ("time_s", "length_km", "t_star_s", "takeoff_rad"):
         column = getattr(found, name)
         assert column.dtype == np.float64 and type(column) is np.ndarray
-        np.testing.assert_allclose(column, getattr(rays, name), rtol=2e-3)
+        # Round-off can choose the other of two rays that are as quick.
+        rtol, atol = (0.0, 0.02) if name == "takeoff_rad" else (2e-3, 0.0)
+        np.testing.assert_allclose(column, getattr(rays, name), rtol=rtol, atol=atol)
     np.testing.assert_allclose(
         stored.properties_at(sources), medium.properties_at(sources), rtol=1e-6
     )

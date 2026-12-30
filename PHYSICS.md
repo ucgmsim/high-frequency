@@ -148,6 +148,26 @@ string whose tension is the slowness, so each step goes to where that string wou
 points crowd towards the station, where the speed changes most. The ray gives the length,
 the time, `t*` and the direction at the source, as in section 3.
 
+**Floor.** No ray goes below its source: the values at that depth continue down from it.
+Without this floor, the quickest ray from a crustal source to a station past about 100 km
+runs along the fast rock at the Moho. That is a head wave. It is weak, but the model would
+give it up to twice the amplitude of the direct ray, at 10 Hz and 300 km. `Layers` has the
+same floor, because it traces only the direct ray upwards. From 10 to 300 km in the
+production layers, no ray is now more than 0.1% earlier than that direct ray, and 99% are
+less than 0.3% later.
+
+The slowness gradient stops at the floor, and a ray can stick there. So the code bends a
+second ray from a start that runs along the floor, and keeps the quicker.
+
+The floor selects a ray, and is not a limit on where waves go. Where speed grows smoothly
+with depth, the true direct ray can dip below its source, and the floored one is a little
+late. A source in the sediment of a basin is held there, although the first arrival dives into
+the rock below. In a synthetic basin 2 km deep, half the rays from such sources take about
+twice as long as the first arrival or more, and a few take over three times. That first
+arrival is itself a head wave, along the floor of the basin. An estimate from the spreading of
+the rays made it the weaker of the two at stations in the basin, but was not reliable at
+stations on rock beside it. Sources below the basin do not have this difference.
+
 **Levels.** Do not read the model at the grid's levels alone. The ground jumps at the floor of
 a basin, and the levels miss where. `level_weights` averages finer samples onto the levels,
 which keeps the vertical travel time. Average the slowness and `slowness / Q`, because time
@@ -169,7 +189,7 @@ Columns 100 m apart gain nothing, because by then most of the error is in the be
 
 **The limit.** Bending finds the quickest path near the arc it starts from, and that is not
 always the quickest of all. The arc sags by a fifth of the range, because a straight start
-stays in slow ground. In real basins this costs little. At five of the sharpest stations of
+stays in slow ground. The numbers here and in the table are from before the floor. In real basins this costs little. At five of the sharpest stations of
 the block above, against the first arrivals of an eikonal solver, half the rays are less than
 0.5% late and 99% less than 2.1%. It costs more beside a cliff. In a basin 2 km deep with a
 wall straight down and rock four times as fast, half the rays to a station 200 m inside the
