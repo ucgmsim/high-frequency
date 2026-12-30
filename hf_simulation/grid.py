@@ -387,6 +387,9 @@ class GridMedium:
         whose tension is the slowness. Each step goes to where the string would rest if
         the tension and the pull of the slowness gradient stayed as they are. That can
         overshoot, so a ray keeps a step only if it is quicker, and else tries half of it.
+
+        Nothing has to keep a ray in the ground. The surface values continue upwards, so
+        the path at the surface under any path above it is shorter and just as fast.
         """
         # Close together near the station, where the speed changes most.
         left = np.linspace(1.0, 0.0, NODES, dtype=WORKING) ** 2
@@ -399,7 +402,6 @@ class GridMedium:
         for _ in range(MAX_ITERATIONS):
             trial = rays[:, bending]
             trial[..., 1:-1] += share[bending, None] * move[:, bending]
-            np.maximum(trial[2], 0.0, out=trial[2])
             trial_time, trial_move = self._time_and_move(trial, origin)
             saved = time[bending] - trial_time
             quicker = saved > 0.0
@@ -434,6 +436,57 @@ class GridMedium:
         move = _rest(tension, force)
         move -= _dot(move, along) * along
         return (length * middle).sum(-1), move
+
+
+def level_weights(sample_km: np.ndarray, depth_km: np.ndarray) -> np.ndarray:
+    """Weights that average samples down a column onto the levels of a grid.
+
+    A value read at the level alone is wrong wherever the ground jumps between levels. This
+    average keeps the vertical travel time: the levels, joined by straight lines, have the
+    same integral as the samples. Smooth levels also help the rays to bend.
+
+    Average the slowness, and find Q from the average of slowness / Q, because those are
+    what the travel time and t* add up.
+
+    Parameters
+    ----------
+    sample_km : np.ndarray
+        Depths of the samples, from zero down. They include every level.
+    depth_km : np.ndarray
+        Depths of the levels, from zero to the last sample.
+
+    Returns
+    -------
+    np.ndarray
+        Weights, (level, sample). Each row sums to one.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> samples = np.linspace(0.0, 2.0, 21)
+    >>> weights = level_weights(samples, np.array([0.0, 1.0, 2.0]))
+    >>> slowness = np.where(samples < 1.0, 2.0, 0.5)[None, None]  # (east, north, depth)
+    >>> qs = 50.0 / slowness
+    >>> level_slowness = slowness @ weights.T
+    >>> level_qs = level_slowness / ((slowness / qs) @ weights.T)
+    >>> level_slowness.round(3)
+    array([[[2.   , 1.175, 0.5  ]]])
+    """
+    _check_levels(sample_km)
+    _check_levels(depth_km)
+    if not np.isin(depth_km, sample_km).all() or depth_km[-1] != sample_km[-1]:
+        raise ValueError(
+            "The samples must include every level, and end at the last. Join them with"
+            " np.union1d"
+        )
+    # Each level carries a hat: one at the level, zero at its neighbours. The hats sum to
+    # one at each depth, so the integrals over them sum to that over the whole column.
+    hats = np.array(
+        [np.interp(sample_km, depth_km, hat) for hat in np.eye(len(depth_km))]
+    )
+    steps = np.diff(sample_km)
+    weights = hats * 0.5 * (np.append(steps, 0.0) + np.append(0.0, steps))
+    return weights / weights.sum(axis=1, keepdims=True)
 
 
 def _check_levels(depth_km: np.ndarray) -> None:

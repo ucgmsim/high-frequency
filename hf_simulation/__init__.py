@@ -51,7 +51,7 @@ from hf_simulation.duration import (
     GRAVES_PITARKA_2010,
     PathDuration,
 )
-from hf_simulation.grid import Column, GridMedium
+from hf_simulation.grid import Column, GridMedium, level_weights
 from hf_simulation.medium import Layers, Medium, Rays, Station
 from hf_simulation.simulation import COMPONENTS, simulate, station_seeds
 from hf_simulation.sources import (
@@ -76,6 +76,7 @@ __all__ = [
     "Sources",
     "Station",
     "concatenate",
+    "level_weights",
     "plane_centres",
     "rupture_speed_fraction",
     "scatter_rupture_speed",

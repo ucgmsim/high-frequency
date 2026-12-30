@@ -197,6 +197,41 @@ def test_a_linear_field_is_read_exactly_and_continues_past_the_edges(
     np.testing.assert_allclose(density, 2.0 * linear(-inside) + 1.0, rtol=1e-6)
 
 
+@st.composite
+def nested_levels(draw: st.DrawFn) -> tuple[np.ndarray, np.ndarray]:
+    """Uneven samples down a column, and some of them, with both ends, as levels."""
+    steps = draw(st.lists(st.floats(0.01, 2.0), min_size=1, max_size=30))
+    samples = np.append(0.0, np.cumsum(steps))
+    keep = draw(st.lists(st.booleans(), min_size=len(steps), max_size=len(steps)))
+    return samples, samples[[True, *keep[:-1], True]]
+
+
+@UNTIMED
+@given(levels=nested_levels(), seed=st.integers(0, 2**32 - 1))
+def test_levels_keep_the_vertical_travel_time_of_any_samples(
+    levels: tuple[np.ndarray, np.ndarray], seed: int
+) -> None:
+    samples, depth = levels
+    values = np.random.default_rng(seed).uniform(0.2, 2.0, samples.size)
+    weights = hf.level_weights(samples, depth)
+    averaged = weights @ values
+    assert np.trapezoid(averaged, depth) == pytest.approx(np.trapezoid(values, samples))
+    # They are averages, and not only a way to make the integral come out.
+    np.testing.assert_allclose(weights.sum(axis=1), 1.0)
+    assert np.all(weights >= 0.0)
+    # Each one is local: it does not see past the levels on either side.
+    for row, below in zip(weights[:-1], depth[1:], strict=True):
+        assert not row[samples >= below].any()
+    for row, above in zip(weights[1:], depth[:-1], strict=True):
+        assert not row[samples <= above].any()
+
+
+@pytest.mark.parametrize("depth", [[0.0, 0.5, 2.0], [0.0, 1.0]])
+def test_levels_must_be_among_the_samples(depth: list[float]) -> None:
+    with pytest.raises(ValueError, match="every level"):
+        hf.level_weights(np.array([0.0, 1.0, 2.0]), np.array(depth))
+
+
 # --- 2. The sums are right where the ray is known -------------------------------------
 
 
