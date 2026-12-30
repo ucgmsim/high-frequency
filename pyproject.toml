@@ -25,6 +25,9 @@ pep621_dev_dependency_groups = ["test"]
 [tool.setuptools]
 packages = ["hf_simulation"]
 
+[tool.ruff]
+src = [".", "tests"]
+
 [tool.ruff.lint]
 extend-select = [
   # isort imports
@@ -68,7 +71,8 @@ known-first-party = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "hf_simulation"]
-addopts = "--doctest-modules"
+# The script that makes the fixtures has dependencies of its own.
+addopts = "--doctest-modules --ignore=tests/data"
 
 [tool.npdlint]
 include = ["hf_simulation"]

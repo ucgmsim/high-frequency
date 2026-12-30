@@ -46,7 +46,7 @@ def _low_rank(
     #
     # The structure is that the spectra are nearly dependent. They are smooth curves of
     # the same family, and differ only in corner frequency, t* and site gain. So the
-    # matrix of spectra has singular values that fall very quickly, and 6 to 14 singular
+    # matrix of spectra has singular values that fall very quickly, and 5 to 14 singular
     # vectors span its rows to about 0.2%. The vectors are smooth too, so 300 frequencies are
     # sufficient to find them, and interpolation gives the rest.
     #
