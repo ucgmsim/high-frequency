@@ -57,11 +57,18 @@ def _low_rank(
     level = np.sqrt((spectra**2).mean(0))
     size = np.sqrt(((spectra / level) ** 2).mean(1, keepdims=True))
     scaled = spectra / level / size
-    # The right singular vectors are the eigenvectors of scaled^T scaled, which is `COARSE`
-    # square, where `scaled` has a row for each source. The eigenvalues are the squares of
-    # the singular values, smallest first. Those that are kept are far above rounding.
-    value, vector = np.linalg.eigh(scaled.T @ scaled)
-    right = vector.T[value > TOLERANCE**2 * value[-1]][::-1]
+    # The squares of the singular values are the eigenvalues of both scaled^T scaled and
+    # scaled scaled^T, smallest first. Use the smaller of the two, because a rupture can
+    # have one source or thousands. The first has the right singular vectors, and the second
+    # has the left ones, u, which give v = scaled^T u / value. The values that are kept are
+    # far above rounding.
+    few = len(scaled) < len(coarse_hz)
+    square, vector = np.linalg.eigh(scaled @ scaled.T if few else scaled.T @ scaled)
+    kept = square > TOLERANCE**2 * square[-1]
+    right = vector.T[kept]
+    if few:
+        right = right @ scaled / np.sqrt(square[kept])[:, None]
+    right = right[::-1]
     # A singular vector's sign is arbitrary. Fixing it makes a seed give one record.
     peak = np.abs(right).argmax(1)[:, None]
     right *= np.sign(np.take_along_axis(right, peak, 1))

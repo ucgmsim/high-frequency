@@ -90,7 +90,7 @@ def test_a_few_spectra_stand_for_every_source_of_a_real_rupture(
 
 
 @given(
-    logs=st.integers(1, 6).flatmap(
+    logs=st.integers(1, 12).flatmap(  # fewer sources than frequencies, and more
         lambda n_source: st.lists(
             st.lists(st.floats(-5.0, 5.0), min_size=8, max_size=8),
             min_size=n_source,
