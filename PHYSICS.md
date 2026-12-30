@@ -153,11 +153,14 @@ less than 0.3% later.
 The slowness gradient stops at the floor, and a ray can stick there. So the code bends a
 second ray from a start that runs along the floor, and keeps the quicker.
 
-The floor is wrong for a source shallower than the basin that its ray crosses. The first
-arrival dives into the rock below, but the floor holds the ray in the sediment. In a
-synthetic basin 2 km deep, half the rays from sources in the sediment take about twice as
-long as the first arrival or more, and a few take three times. Sources below the basin do
-not have this error.
+The floor selects a ray, and is not a limit on where waves go. Where speed grows smoothly
+with depth, the true direct ray can dip below its source, and the floored one is a little
+late. A source in the sediment of a basin is held there, although the first arrival dives into
+the rock below. In a synthetic basin 2 km deep, half the rays from such sources take about
+twice as long as the first arrival or more, and a few take over three times. That first
+arrival is itself a head wave, along the floor of the basin. An estimate from the spreading of
+the rays made it the weaker of the two at stations in the basin, but was not reliable at
+stations on rock beside it. Sources below the basin do not have this difference.
 
 **Levels.** Do not read the model at the grid's levels alone. The ground jumps at the floor of
 a basin, and the levels miss where. `level_weights` averages finer samples onto the levels,
