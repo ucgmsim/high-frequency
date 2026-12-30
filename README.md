@@ -36,10 +36,10 @@ record = hf.simulate(  # (component, time), cm/s²
 
 **A rupture is a table of point sources.** Each has a position, area, mechanism, moment,
 rupture time, rupture speed and stress drop. The fields of `Sources` broadcast, so a shared
-value can be a scalar and a fault can stay as grids. `plane_centres` places the cells of a
-plane, `rupture_speed_fraction` slows rupture in the weak zones,
-`scatter_rupture_speed` varies it at random, and `concatenate` joins
-planes. The caller works out the moments. The 1-D model is not used for that.
+value can be a scalar and a fault can stay as grids. `plane_centres` finds the true centres
+of the cells of a plane from the middle of its top edge, `rupture_speed_fraction` slows
+rupture in the weak zones, `scatter_rupture_speed` varies it at random, and `concatenate`
+joins planes. The caller works out the moments. The 1-D model is not used for that.
 
 **`simulate` does one station.** Give each station the generator its seed makes, and the
 order of the stations, or how they are split between workers, changes nothing. Run many at

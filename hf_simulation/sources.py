@@ -37,11 +37,11 @@ class Sources:
     Parameters
     ----------
     longitude_deg : Vector
-        WGS84 longitude.
+        WGS84 longitude of the centre of each source.
     latitude_deg : Vector
-        WGS84 latitude.
+        WGS84 latitude of the centre.
     depth_km : Vector
-        Depth, positive down.
+        Depth of the centre, positive down.
     area_km2 : Vector
         Fault area of each source.
     strike_deg : Vector
@@ -128,14 +128,18 @@ def plane_centres(
     cell_width_km: float,
     shape: tuple[int, int],
 ) -> tuple[Matrix, Matrix, Matrix]:
-    """Divide a plane into cells and find the centre of each cell.
+    """Divide a plane into cells and find the true centre of each cell.
+
+    The input position is on the top edge of the plane, halfway along it. The output
+    positions are half a cell in from the edges of each cell, both along strike and down
+    dip. Thus the first row is half a cell width below the top edge.
 
     Parameters
     ----------
     longitude_deg : float
-        Longitude of the centre of the top edge.
+        Longitude of the middle of the top edge.
     latitude_deg : float
-        Latitude of the centre of the top edge.
+        Latitude of the middle of the top edge.
     strike_deg : float
         Strike, clockwise from true north. The plane dips to the right of the strike.
     dip_deg : float
@@ -152,7 +156,7 @@ def plane_centres(
     Returns
     -------
     longitude_deg : Matrix
-        Longitudes, (down dip, along strike).
+        Longitudes of the centres, (down dip, along strike).
     latitude_deg : Matrix
         Latitudes, with the same shape.
     depth_km : Matrix
