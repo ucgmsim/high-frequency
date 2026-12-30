@@ -190,6 +190,21 @@ def test_rupture_speed_scatters_log_normally_up_to_a_ceiling() -> None:
     assert wild.max() == 1.4
 
 
+def test_rupture_speed_is_multiplied_by_the_noise() -> None:
+    # A twin generator draws the same normals, so the noise of each source is known.
+    fraction = np.array([0.3, 0.5, 0.8, 1.0, 1.3])
+    normal = np.random.default_rng(7).standard_normal(fraction.shape)
+    scattered = sources.scatter_rupture_speed(
+        fraction, rng=np.random.default_rng(7), sigma=0.2
+    )
+    expected = np.minimum(fraction * np.exp(0.2 * normal), 1.4)
+    np.testing.assert_allclose(scattered, expected, rtol=1e-12)
+    # A positive normal draw speeds the rupture up, short of the ceiling.
+    faster = (normal > 0.0) & (expected < 1.4)
+    assert faster.any()
+    assert (scattered[faster] > fraction[faster]).all()
+
+
 # --- Seeds ----------------------------------------------------------------------------
 
 
