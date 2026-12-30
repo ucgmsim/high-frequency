@@ -4,7 +4,7 @@ The rupture is `AlpineF2K` of `tests/data`, a CyberShake New Zealand slip model 
 sources. That file has no rupture times, so here the rupture spreads from the fault's
 south-west end at a steady speed. The ground is production's 1-D model. A coastline, such
 as Natural Earth's (public domain, https://www.naturalearthdata.com), gives the land. It
-takes about two minutes on six cores::
+takes about a minute on six cores::
 
     OPENBLAS_NUM_THREADS=1 PYTHONPATH=tests uv run --extra test --with matplotlib \\
         --with pyshp --with shapely python docs/shaking.py ne_10m_land.zip docs/images
@@ -199,8 +199,14 @@ def main(coast: str, output: str) -> None:
         broken.set_data(*fault[:, sources.rupture_time_s <= end])
         axes.set_title(f"{end:.0f} s after the rupture starts")
         figure.canvas.draw()
-        picture = np.asarray(figure.canvas.buffer_rgba())[..., :3]
-        pictures.append(Image.fromarray(picture).quantize(64, dither=Image.Dither.NONE))
+        pictures.append(np.array(figure.canvas.buffer_rgba())[..., :3])
+    # One palette for all frames, so that the GIF stores only the pixels that change.
+    film = Image.fromarray(np.concatenate(pictures))
+    film = film.quantize(64, dither=Image.Dither.NONE)
+    tall, wide, _ = pictures[0].shape
+    pictures = [
+        film.crop((0, top, wide, top + tall)) for top in range(0, film.height, tall)
+    ]
     pictures[0].save(
         Path(output) / "alpine_shaking.gif",
         save_all=True,

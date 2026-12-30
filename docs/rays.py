@@ -1,8 +1,8 @@
 """Draw the README's section of rays through the edge of the Canterbury basin.
 
 The ground is NZCVM as `hf-sim` samples it, so this runs in the environment of
-https://github.com/ucgmsim/workflow, with a copy of the model's data. It takes about a
-minute::
+https://github.com/ucgmsim/workflow, with a copy of the model's data. It takes a few
+seconds::
 
     uv run --with matplotlib python docs/rays.py NZCVM_DATA_DIRECTORY docs/images
 """

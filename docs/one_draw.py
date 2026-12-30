@@ -3,7 +3,8 @@
 The SCEC Broadband Platform's `hb_high` makes noise for each source, multiplies it by the
 source's window, transforms it, multiplies it by the source's spectrum, and adds the
 sources up. `summed` does the same. `simulate` draws the sum. The rupture is GeoNet event
-2013p613797 of `tests/data`, in 112 sources. It takes about a minute::
+2013p613797 of `tests/data`, in 112 sources. It takes half a
+minute::
 
     OPENBLAS_NUM_THREADS=1 PYTHONPATH=tests uv run --extra test --with matplotlib \\
         python docs/one_draw.py docs/images
