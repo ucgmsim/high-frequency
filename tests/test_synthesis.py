@@ -81,7 +81,7 @@ def test_a_few_spectra_stand_for_every_source_of_a_real_rupture(
     # Every low frequency, where the spectra bend, and some of the thousands above them.
     fine = np.concatenate([record[:400], record[400::20]])
     weight, basis = synthesis._low_rank(spectra(coarse), coarse, fine)
-    assert len(basis) <= 14  # as PHYSICS.md says, for up to 1,834 sources
+    assert len(basis) <= 14  # as PHYSICS.md says, for up to 2,419 sources
     # The error is against a typical source, because a source far below the others at some
     # frequency adds nothing there.
     exact = spectra(fine)

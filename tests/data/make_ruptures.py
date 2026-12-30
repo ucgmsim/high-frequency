@@ -8,12 +8,14 @@
 Usage: make_ruptures.py DEFAULTS_YAML STOCH_FILE...
 
 DEFAULTS_YAML is `workflow/default_parameters/root/defaults.yaml` of ucgmsim/workflow, for
-the 1-D velocity model. A `.stoch` file is the text format of `srf2stoch`, from the
-CyberShake NZ archive. A `.h5` file is from `generate-stoch`, from the unified validation.
+the 1-D velocity model. A `.stoch` file is the text format of `srf2stoch`, from
+CyberShake. A `.h5` file is from `generate-stoch`, from the unified validation.
 The name of each file is the name of its rupture. The committed file was made from:
 
 - AlpineF2K.stoch, CyberShake NZ v25p11, the median realisation (7 planes)
 - WellTeast.stoch, CyberShake NZ v26p5, the median realisation (5 planes)
+- nshm2022_208987.stoch, CyberShake cs_nshm_2022, NSHM 2022 rupture 208987, realisation
+  R1 (83 planes)
 - 2013p613797.h5, 2016p118944.h5, 2016p858055.h5, 2839343.h5 and 2012p498491.h5, the
   unified validation runs of those GeoNet events, December 2026
 
