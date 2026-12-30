@@ -1,8 +1,9 @@
 """Rays through a 3-D model of the ground.
 
 `GridMedium` is a `Medium`, so it can take the place of the 1-D `Layers`. It holds the
-ground on a grid, and finds each ray by bending. The ground just under a station matters
-more and changes faster, so each station also has a `Column` of its own, for the site gain.
+ground on a grid, and finds each ray by bending. No ray goes below its source. The ground
+just under a station matters more and changes faster, so each station also has a `Column`
+of its own, for the site gain.
 
 The caller makes the grid. Depths are below the ground, as in the 1-D model, so the ground
 is flat here. See PHYSICS.md, section 8.
@@ -37,8 +38,8 @@ Bending finds the quickest ray near its start. A straight start stays in the slo
 a basin: 10% of the rays then take over 16% longer than the quickest. The error is smallest
 from 0.2 to 0.25."""
 MAX_ITERATIONS = 30
-BLOCK = 200
-"""Rays bent at once. Many more do not fit in a core's cache."""
+BLOCK = 100
+"""Sources traced at once, with two rays each. Many more do not fit in a core's cache."""
 TOLERANCE_S = 0.005
 """A ray has settled when a step shortens its travel time by less than this."""
 WORKING = np.float32
@@ -194,6 +195,8 @@ class GridMedium:
     def trace(self, sources: Sources, station: Station) -> Rays:
         """Find a ray of least travel time from each source to the station.
 
+        Each ray stays above its source, as the direct ray does.
+
         Parameters
         ----------
         sources : Sources
@@ -343,10 +346,16 @@ class GridMedium:
         return read
 
     def _slowness_and_gradient(
-        self, points: Floats, origin: tuple[int, int]
+        self, points: Floats, floor: Floats, origin: tuple[int, int]
     ) -> tuple[Floats, Floats]:
-        """Interpolate the slowness at the points, with its gradient there."""
-        corners, (x, y, z), height = self._cells(points, origin)
+        """Interpolate the slowness at the points, with its gradient there.
+
+        The values at each ray's `floor` continue down from it, (source, 1).
+        """
+        east, north, depth = points
+        corners, (x, y, z), height = self._cells(
+            np.stack([east, north, np.minimum(depth, floor)]), origin
+        )
         values = _take(self.slowness_s_km, corners)
         east = values[1] - values[0]
         values = values[0] + x * east
@@ -357,7 +366,7 @@ class GridMedium:
         gradient = [
             (east[0] + z * (east[1] - east[0])) / self.step_km,
             (north[0] + z * (north[1] - north[0])) / self.step_km,
-            down / height,
+            np.where(depth < floor, down / height, 0.0),
         ]
         return values[0] + z * down, np.stack(gradient)
 
@@ -388,12 +397,15 @@ class GridMedium:
         # second step to the first back to the source.
         first, second = np.moveaxis(steps[..., :2] / length[:, :2], -1, 0)
         back = length[:, 0] / (length[:, 0] + length[:, 1])
+        east, north, down = first + back * (first - second)
         return np.stack(
             [
                 length.sum(1),
                 (length * slowness).sum(1),
                 (length * loss).sum(1),
-                *(first + back * (first - second)),
+                east,
+                north,
+                np.minimum(down, 0.0),  # no ray leaves downwards
             ]
         ).astype(float)
 
@@ -407,19 +419,33 @@ class GridMedium:
 
         Nothing has to keep a ray in the ground. The surface values continue upwards, so
         the path at the surface under any path above it is shorter and just as fast.
+
+        The values at the source continue downwards in the same way, so a ray gains nothing
+        below its source. Without this floor, the quickest ray to a far station is a head
+        wave along the Moho. That is weak, but `simulate` would give it the amplitude of a
+        direct ray. `Layers` has the same floor, because its rays only go up.
         """
         # Close together near the station, where the speed changes most.
         left = np.linspace(1.0, 0.0, NODES, dtype=WORKING) ** 2
-        rays = end[..., None] + (starts - end)[..., None] * left
+        arc = end[..., None] + (starts - end)[..., None] * left
         range_km = np.hypot(*(starts - end)[:2])
-        rays[2] += BOW * range_km[:, None] * 4.0 * left * (1.0 - left)
-        time, move = self._time_and_move(rays, origin)
+        # The slowness gradient stops at the floor, and a ray can stick there. So bend a
+        # second one, which starts along the floor and climbs near the station, as a far
+        # direct ray does. Few sources stick both, so keep the quicker.
+        low = arc.copy()
+        # Straight for a source under the station, where the nodes would meet.
+        drop = np.minimum(range_km, starts[2])
+        low[2] += drop[:, None] * (1.0 - (1.0 - left) ** 6 - left)
+        arc[2] += BOW * range_km[:, None] * 4.0 * left * (1.0 - left)
+        rays = np.concatenate([arc, low], axis=1)
+        floor = np.tile(starts[2], 2)[:, None]
+        time, move = self._time_and_move(rays, floor, origin)
         share = np.ones_like(time)
         bending = np.arange(len(time))
         for _ in range(MAX_ITERATIONS):
             trial = rays[:, bending]
             trial[..., 1:-1] += share[bending, None] * move[:, bending]
-            trial_time, trial_move = self._time_and_move(trial, origin)
+            trial_time, trial_move = self._time_and_move(trial, floor[bending], origin)
             saved = time[bending] - trial_time
             quicker = saved > 0.0
             better = bending[quicker]
@@ -433,13 +459,17 @@ class GridMedium:
             bending = bending[~settled]
             if bending.size == 0:
                 break
-        return rays
+        # What is left below the floor saved nothing, so it can go.
+        rays[2] = np.minimum(rays[2], floor)
+        arc, low = np.split(rays, 2, axis=1)
+        arc_time, low_time = np.split(time, 2)
+        return np.where((low_time < arc_time)[:, None], low, arc)
 
     def _time_and_move(
-        self, rays: Floats, origin: tuple[int, int]
+        self, rays: Floats, floor: Floats, origin: tuple[int, int]
     ) -> tuple[Floats, Floats]:
         """Calculate each ray's travel time, and the step that should shorten it."""
-        slowness, gradient = self._slowness_and_gradient(rays, origin)
+        slowness, gradient = self._slowness_and_gradient(rays, floor, origin)
         steps = np.diff(rays)
         length = _norm(steps)
         middle = _middles(slowness)
