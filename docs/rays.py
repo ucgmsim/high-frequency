@@ -7,6 +7,7 @@ seconds::
     uv run --with matplotlib python docs/rays.py NZCVM_DATA_DIRECTORY docs/images
 """
 
+import dataclasses
 import json
 import sys
 from pathlib import Path
@@ -98,7 +99,9 @@ def main(data: str, output: str) -> None:
     )
     stations_km = np.arange(1546.0, 1586.1, 0.5)
     sources, one = sources_at(SOURCES_KM), sources_at(np.array([ONE_SOURCE_KM]))
-    medium = sample_medium(settings, NZTM, sources, *places(stations_km), num_threads=6)
+    # The grid stops just below its deepest source, so ask for all the depth that is drawn.
+    deep = dataclasses.replace(sources, depth_km=DEPTH_KM)
+    medium = sample_medium(settings, NZTM, deep, *places(stations_km), num_threads=6)
     one_dimensional = hf.Layers(
         **{
             name: np.array(column)
