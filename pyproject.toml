@@ -7,6 +7,8 @@ name = "hf-simulation"
 authors = [{ name = "ucgmsim" }]
 description = "Stochastic high-frequency ground motion from a finite fault"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dynamic = ["version"]
 dependencies = ["numpy>=2", "pyproj>=3.7"]
