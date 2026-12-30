@@ -496,6 +496,40 @@ def test_moving_the_world_does_not_change_the_rays(
 @UNTIMED
 @given(
     ground=smooth_ground(),
+    points=places(),
+    station=st.tuples(st.floats(-20.0, 20.0), st.floats(-20.0, 20.0)),
+    more=st.tuples(st.integers(1, 40), st.integers(1, 40)),
+)
+@example(
+    lambda *_: np.float64(3.0), np.array([[9.7], [4.1], [8.0]]), (1.0, 3.0), (1, 2)
+)
+def test_a_larger_grid_gives_the_same_rays_to_the_last_bit(
+    ground: Field,
+    points: np.ndarray,
+    station: tuple[float, float],
+    more: tuple[int, int],
+) -> None:
+    # A run's grid covers all its stations. So this is what keeps the record of a station
+    # the same when the other stations change. The example is midway between columns.
+    small = make_medium(ground, reach_km=80.0)
+    grids = {
+        name: np.pad(getattr(small, name), [(n, 0) for n in more] + [(0, 0)], "edge")
+        for name in ("slowness_s_km", "density_g_cm3", "qs")
+    }
+    east, north = small.corner_km
+    corner = east - more[0] * small.step_km, north - more[1] * small.step_km
+    large = dataclasses.replace(small, corner_km=corner, **grids)
+    rays = small.trace(sources_at(points), station_at(*station))
+    found = large.trace(sources_at(points), station_at(*station))
+    for field in dataclasses.fields(hf.Rays):
+        np.testing.assert_array_equal(
+            getattr(found, field.name), getattr(rays, field.name)
+        )
+
+
+@UNTIMED
+@given(
+    ground=smooth_ground(),
     points=places(reach_km=30.0),
     faster=st.floats(0.5, 2.0),
     larger=st.floats(0.5, 2.0),

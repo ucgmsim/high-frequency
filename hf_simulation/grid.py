@@ -51,7 +51,7 @@ BLOCK = 200
 TOLERANCE_S = 0.005
 """A ray has settled when a step shortens its travel time by less than this."""
 WORKING = np.float32
-"""Type of a ray's coordinates, which start at the station. This is a millimetre at 10 km,
+"""Type of a ray's coordinates, which start near the station. This is a millimetre at 10 km,
 and the arithmetic is a third faster than in double precision."""
 
 
@@ -312,25 +312,29 @@ class GridMedium:
         return points
 
     def _cells(
-        self, points: Floats, origin: tuple[float, float]
+        self, points: Floats, origin: tuple[int, int]
     ) -> tuple[Flat, list[Floats], Floats]:
         """Find each point's cell: its corners' indices, the place in it, its height.
 
-        The points are (easting, northing, depth) from `origin`, and the place is from 0
-        to 1 along each. The first three axes of the indices are the corners.
+        The points are (easting, northing, depth) from the column `origin`, and the place
+        is from 0 to 1 along each. The first three axes of the indices are the corners.
         """
         nx, ny, nz = self.slowness_s_km.shape
         east, north, depth = points
-        x = np.clip((east + origin[0]) / self.step_km, 0.0, nx - 1.0)
-        y = np.clip((north + origin[1]) / self.step_km, 0.0, ny - 1.0)
-        i = np.minimum(np.floor(x), nx - 2.0)
-        j = np.minimum(np.floor(y), ny - 2.0)
+        # Count columns from the origin, so that where the grid starts changes only whole
+        # numbers and never the round-off.
+        west, south = origin
+        x = np.clip(east / self.step_km, -west, nx - 1.0 - west)
+        y = np.clip(north / self.step_km, -south, ny - 1.0 - south)
+        i = np.minimum(np.floor(x), nx - 2.0 - west)
+        j = np.minimum(np.floor(y), ny - 2.0 - south)
         levels = np.asarray(self.depth_km, points.dtype)
         k = np.searchsorted(levels[1:-1], depth, side="right")
         height = np.diff(levels)[k]
         z = np.clip((depth - levels[k]) / height, 0.0, 1.0)
         # Indices of 64 bits, because the grids can have more than 2^31 points.
-        first = (i.astype(np.int64) * ny + j.astype(np.int64)) * nz + k
+        column = (i.astype(np.int64) + west) * ny + j.astype(np.int64) + south
+        first = column * nz + k
         corner = np.arange(2)
         steps = (corner[:, None, None] * ny + corner[:, None]) * nz + corner
         return np.add.outer(steps, first), [x - i, y - j, z], height
@@ -339,7 +343,7 @@ class GridMedium:
         self,
         points: Floats,
         *grids: Grid,
-        origin: tuple[float, float] = (0.0, 0.0),
+        origin: tuple[int, int] = (0, 0),
     ) -> list[Floats]:
         """Interpolate each grid at the points."""
         corners, place, _ = self._cells(points, origin)
@@ -352,7 +356,7 @@ class GridMedium:
         return read
 
     def _slowness_and_gradient(
-        self, points: Floats, origin: tuple[float, float]
+        self, points: Floats, origin: tuple[int, int]
     ) -> tuple[Floats, Floats]:
         """Interpolate the slowness at the points, with its gradient there."""
         corners, (x, y, z), height = self._cells(points, origin)
@@ -376,8 +380,10 @@ class GridMedium:
         The rows are length, travel time, t*, and the ray's direction at the source as
         easting, northing, depth.
         """
-        origin = float(end[0, 0]), float(end[1, 0])
-        shift = np.array([*origin, 0.0])[:, None]
+        # The column nearest the station. Halves go up, whatever the column's number.
+        nearest = np.floor(end[:2, 0] / self.step_km + 0.5)
+        origin = int(nearest[0]), int(nearest[1])
+        shift = self.step_km * np.append(nearest, 0.0)[:, None]
         rays = self._bend(
             (starts - shift).astype(WORKING), (end - shift).astype(WORKING), origin
         )
@@ -400,7 +406,7 @@ class GridMedium:
             ]
         ).astype(float)
 
-    def _bend(self, starts: Floats, end: Floats, origin: tuple[float, float]) -> Floats:
+    def _bend(self, starts: Floats, end: Floats, origin: tuple[int, int]) -> Floats:
         """Bend arcs into rays, (axis, source, node), by Fermat's principle.
 
         The travel time of a chain of nodes acts like the energy of a stretched string,
@@ -439,7 +445,7 @@ class GridMedium:
         return rays
 
     def _time_and_move(
-        self, rays: Floats, origin: tuple[float, float]
+        self, rays: Floats, origin: tuple[int, int]
     ) -> tuple[Floats, Floats]:
         """Calculate each ray's travel time, and the step that should shorten it."""
         slowness, gradient = self._slowness_and_gradient(rays, origin)
