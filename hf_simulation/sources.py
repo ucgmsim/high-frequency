@@ -199,11 +199,11 @@ def rupture_speed_fraction(
     fraction : float, optional
         Value between the two zones. Default: 0.8, the published value.
     shallow : float, optional
-        Multiplier in the shallow zone. Default: 0.6, the New Zealand value. The
-        published value is 0.7.
+        Multiplier in the shallow zone. Default: 0.6, the value in production and in
+        the SCEC Broadband Platform. The published value is 0.7.
     deep : float, optional
-        Multiplier in the deep zone. Default: 0.6, the production value. The published
-        value is 0.7.
+        Multiplier in the deep zone. Default: 0.6, the value in production and in the
+        SCEC Broadband Platform. The published value is 0.7.
 
     Returns
     -------

@@ -27,6 +27,8 @@ test = [
 dev = ["deptry", "npdlint", "ruff", "ty"]
 
 [tool.deptry]
+# The scripts that draw the README's figures have dependencies of their own.
+extend_exclude = ["docs"]
 pep621_dev_dependency_groups = ["test"]
 
 [tool.setuptools]
@@ -80,6 +82,9 @@ known-first-party = [
 testpaths = ["tests", "hf_simulation"]
 # The script that makes the fixtures has dependencies of its own.
 addopts = "--doctest-modules --ignore=tests/data"
+
+[tool.ty.src]
+exclude = ["docs"]
 
 [tool.npdlint]
 include = ["hf_simulation"]
