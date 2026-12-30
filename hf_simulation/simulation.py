@@ -18,6 +18,7 @@ from hf_simulation.synthesis import (
     _modulated_noise,
     _window,
 )
+from hf_simulation.types import Matrix, SeedVector
 
 COMPONENTS = ("090", "000", "ver")
 """The components of a record: east, north and vertical."""
@@ -28,7 +29,7 @@ WINDOW_FACTOR = 2.12  # window length over the duration of strong shaking, Boore
 WINDOW_STEPS = 100  # times the noise's covariance is worked out in the shortest window
 
 
-def station_seeds(root_seed: int, station_names: Sequence[str]) -> np.ndarray:
+def station_seeds(root_seed: int, station_names: Sequence[str]) -> SeedVector:
     """Calculate a seed for each station from its name.
 
     The seed of a station does not change when the list of stations changes.
@@ -42,7 +43,7 @@ def station_seeds(root_seed: int, station_names: Sequence[str]) -> np.ndarray:
 
     Returns
     -------
-    np.ndarray
+    SeedVector
         A `uint64` for each station. Use it with `np.random.default_rng`.
     """
     seeds = np.empty(len(station_names), np.uint64)
@@ -64,7 +65,7 @@ def simulate(
     rng: np.random.Generator,
     c0: float,
     c_alpha: float = 0.1,
-) -> np.ndarray:
+) -> Matrix:
     """Simulate the ground acceleration at one station.
 
     The record is a Gaussian process. The function calculates the covariance of the sum
@@ -96,7 +97,7 @@ def simulate(
 
     Returns
     -------
-    np.ndarray
+    Matrix
         Acceleration in cm/s^2, (component, time). The record starts at the origin time.
         See `COMPONENTS`.
     """

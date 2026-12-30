@@ -4,6 +4,8 @@ import math
 
 import numpy as np
 
+from hf_simulation.types import Array, Array3D, Array4D, Matrix, Vector
+
 PEAK = 0.2  # where the window peaks, as a fraction of its length
 END = 0.05  # its height at that length, as a fraction of the peak
 TOLERANCE = 1e-4  # smallest singular value kept of the sources' spectra, relative
@@ -18,7 +20,7 @@ def _fast_length(n: int) -> int:
     return min(m * 2 ** max(0, math.ceil(math.log2(n / m))) for m in odd)
 
 
-def _window(time_s: np.ndarray, length_s: float | np.ndarray) -> np.ndarray:
+def _window(time_s: Array, length_s: float | Vector) -> Array:
     """Calculate the Saragoni & Hart (1974) window, Boore (1983) eqs. 7 to 11.
 
     The window has unit energy. It is zero for negative times.
@@ -31,8 +33,8 @@ def _window(time_s: np.ndarray, length_s: float | np.ndarray) -> np.ndarray:
 
 
 def _low_rank(
-    spectra: np.ndarray, coarse_hz: np.ndarray, frequency_hz: np.ndarray
-) -> tuple[np.ndarray, np.ndarray]:
+    spectra: Matrix, coarse_hz: Vector, frequency_hz: Vector
+) -> tuple[Matrix, Matrix]:
     """Write the spectra of all sources as sums of a small number of shared spectra.
 
     The input is (source, frequency). The output is the quantity of each shared spectrum
@@ -57,8 +59,8 @@ def _low_rank(
 
 
 def _modulated_noise(
-    covariance: np.ndarray, n_step: int, rng: np.random.Generator
-) -> np.ndarray:
+    covariance: Array4D, n_step: int, rng: np.random.Generator
+) -> Array3D:
     """Make white Gaussian noise, (component, k, time), with a covariance that changes.
 
     `covariance` is (node, component, k, k), with `n_step` samples between nodes. The

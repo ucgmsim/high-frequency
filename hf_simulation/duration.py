@@ -5,6 +5,7 @@ import dataclasses
 import numpy as np
 
 from hf_simulation._checks import _checked
+from hf_simulation.types import Vector
 
 
 @dataclasses.dataclass(frozen=True)
@@ -35,17 +36,17 @@ class PathDuration:
         if self.distance_km[0] != 0.0 or np.any(np.diff(self.distance_km) <= 0.0):
             raise ValueError("distance_km must increase from zero")
 
-    def __call__(self, distance_km: np.ndarray) -> np.ndarray:
+    def __call__(self, distance_km: Vector) -> Vector:
         """Interpolate the table.
 
         Parameters
         ----------
-        distance_km : np.ndarray
+        distance_km : Vector
             Distances from source to station.
 
         Returns
         -------
-        np.ndarray
+        Vector
             Path duration at each distance, in seconds.
         """
         beyond = np.maximum(distance_km - self.distance_km[-1], 0.0)

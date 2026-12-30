@@ -8,6 +8,7 @@ import numpy as np
 import pyproj
 
 from hf_simulation._checks import _checked
+from hf_simulation.types import Array, Indices, Mask, Matrix, Vector
 
 NEWTON_METRE = 1.0e7  # dyn cm
 BAR_KM3 = 1.0e21  # dyn cm
@@ -35,41 +36,41 @@ class Sources:
 
     Parameters
     ----------
-    longitude_deg : np.ndarray
+    longitude_deg : Vector
         WGS84 longitude.
-    latitude_deg : np.ndarray
+    latitude_deg : Vector
         WGS84 latitude.
-    depth_km : np.ndarray
+    depth_km : Vector
         Depth, positive down.
-    area_km2 : np.ndarray
+    area_km2 : Vector
         Fault area of each source.
-    strike_deg : np.ndarray
+    strike_deg : Vector
         Strike, clockwise from true north.
-    dip_deg : np.ndarray
+    dip_deg : Vector
         Dip from the horizontal.
-    rake_deg : np.ndarray
+    rake_deg : Vector
         Rake.
-    moment_n_m : np.ndarray
+    moment_n_m : Vector
         Seismic moment. Zero is permitted.
-    rupture_time_s : np.ndarray
+    rupture_time_s : Vector
         Time from the origin time to the rupture of each source.
-    rupture_speed_fraction : np.ndarray
+    rupture_speed_fraction : Vector
         Rupture speed / local shear-wave speed. See `rupture_speed_fraction`.
-    stress_drop_bars : np.ndarray
+    stress_drop_bars : Vector
         Brune stress parameter.
     """
 
-    longitude_deg: np.ndarray
-    latitude_deg: np.ndarray
-    depth_km: np.ndarray
-    area_km2: np.ndarray
-    strike_deg: np.ndarray
-    dip_deg: np.ndarray
-    rake_deg: np.ndarray
-    moment_n_m: np.ndarray
-    rupture_time_s: np.ndarray
-    rupture_speed_fraction: np.ndarray
-    stress_drop_bars: np.ndarray
+    longitude_deg: Vector
+    latitude_deg: Vector
+    depth_km: Vector
+    area_km2: Vector
+    strike_deg: Vector
+    dip_deg: Vector
+    rake_deg: Vector
+    moment_n_m: Vector
+    rupture_time_s: Vector
+    rupture_speed_fraction: Vector
+    stress_drop_bars: Vector
 
     def __post_init__(self) -> None:
         """Broadcast and flatten the fields, and make sure that they are correct."""
@@ -82,12 +83,12 @@ class Sources:
         ):
             object.__setattr__(self, name, column.ravel())
 
-    def where(self, keep: np.ndarray) -> Self:
+    def where(self, keep: Mask | Indices) -> Self:
         """Keep only some of the sources.
 
         Parameters
         ----------
-        keep : np.ndarray
+        keep : Mask or Indices
             Mask or indices of the sources to keep.
 
         Returns
@@ -125,7 +126,7 @@ def plane_centres(
     cell_length_km: float,
     cell_width_km: float,
     shape: tuple[int, int],
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[Matrix, Matrix, Matrix]:
     """Divide a plane into cells and find the centre of each cell.
 
     Parameters
@@ -149,11 +150,11 @@ def plane_centres(
 
     Returns
     -------
-    longitude_deg : np.ndarray
+    longitude_deg : Matrix
         Longitudes, (down dip, along strike).
-    latitude_deg : np.ndarray
+    latitude_deg : Matrix
         Latitudes, with the same shape.
-    depth_km : np.ndarray
+    depth_km : Matrix
         Depths, with the same shape.
     """
     row, column = np.indices(shape) + 0.5
@@ -171,7 +172,7 @@ def plane_centres(
 
 
 def rupture_speed_fraction(
-    depth_km: np.ndarray,
+    depth_km: Array,
     hypocentre_depth_km: float,
     *,
     rng: np.random.Generator,
@@ -179,7 +180,7 @@ def rupture_speed_fraction(
     shallow: float = 0.6,
     deep: float = 0.6,
     sigma: float = 0.1,
-) -> np.ndarray:
+) -> Array:
     """Calculate rupture speed / local shear-wave speed, Graves & Pitarka (2010, 2015).
 
     Rupture is slower in a shallow zone and a deep zone. The deep zone starts at 15 km,
@@ -188,7 +189,7 @@ def rupture_speed_fraction(
 
     Parameters
     ----------
-    depth_km : np.ndarray
+    depth_km : Array
         Depth of each source.
     hypocentre_depth_km : float
         Depth of the deepest hypocentre.
@@ -208,7 +209,7 @@ def rupture_speed_fraction(
 
     Returns
     -------
-    np.ndarray
+    Array
         The value at each source.
     """
     lower = max(0.0, hypocentre_depth_km - DEEP_KM[0])
@@ -218,9 +219,7 @@ def rupture_speed_fraction(
     return np.minimum(mean * scatter, FASTEST)
 
 
-def _corner_scale(
-    dip_deg: np.ndarray, rake_deg: np.ndarray, c_alpha: float
-) -> np.ndarray:
+def _corner_scale(dip_deg: Vector, rake_deg: Vector, c_alpha: float) -> Vector:
     """Calculate alpha_T, which divides the corner frequency, G&P (2015) eq. 3.
 
     It increases the corner frequency of reverse faults with a small dip.
@@ -231,8 +230,8 @@ def _corner_scale(
 
 
 def _brune(
-    sources: Sources, shear_speed_km_s: np.ndarray, c0: float, c_alpha: float
-) -> tuple[np.ndarray, np.ndarray]:
+    sources: Sources, shear_speed_km_s: Vector, c0: float, c_alpha: float
+) -> tuple[Vector, Vector]:
     """Calculate the long-period level (dyn cm) and the corner frequency (Hz).
 
     The spectrum includes Frankel's factor, G&P (2010) eq. 12. The sources have

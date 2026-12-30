@@ -7,6 +7,7 @@ import numpy as np
 
 from hf_simulation._checks import _checked
 from hf_simulation.sources import WGS84, Sources
+from hf_simulation.types import Indices, Matrix, Vector
 
 
 @dataclasses.dataclass(frozen=True)
@@ -45,23 +46,23 @@ class Rays:
 
     Parameters
     ----------
-    length_km : np.ndarray
+    length_km : Vector
         Length of the ray. The amplitude decreases as 1 / length.
-    time_s : np.ndarray
+    time_s : Vector
         Travel time.
-    t_star_s : np.ndarray
+    t_star_s : Vector
         Integral of 1 / Q0 over the travel time.
-    azimuth_rad : np.ndarray
+    azimuth_rad : Vector
         Direction of the ray at the source, clockwise from north.
-    takeoff_rad : np.ndarray
+    takeoff_rad : Vector
         Angle between the ray and the downward vertical, at the source.
     """
 
-    length_km: np.ndarray
-    time_s: np.ndarray
-    t_star_s: np.ndarray
-    azimuth_rad: np.ndarray
-    takeoff_rad: np.ndarray
+    length_km: Vector
+    time_s: Vector
+    t_star_s: Vector
+    azimuth_rad: Vector
+    takeoff_rad: Vector
 
 
 class Medium(Protocol):
@@ -70,7 +71,7 @@ class Medium(Protocol):
     `simulate` accepts any object with these methods. `Layers` is the 1-D model.
     """
 
-    def properties_at(self, sources: Sources) -> tuple[np.ndarray, np.ndarray]:
+    def properties_at(self, sources: Sources) -> tuple[Vector, Vector]:
         """Find the shear-wave speed and density at each source.
 
         Parameters
@@ -80,9 +81,9 @@ class Medium(Protocol):
 
         Returns
         -------
-        vs_km_s : np.ndarray
+        vs_km_s : Vector
             Shear-wave speed at each source.
-        density_g_cm3 : np.ndarray
+        density_g_cm3 : Vector
             Density at each source.
         """
         ...
@@ -105,8 +106,8 @@ class Medium(Protocol):
         ...
 
     def site_gain(
-        self, sources: Sources, station: Station, frequency_hz: np.ndarray
-    ) -> np.ndarray:
+        self, sources: Sources, station: Station, frequency_hz: Vector
+    ) -> Matrix:
         """Calculate the gain from each source to the station.
 
         Parameters
@@ -115,12 +116,12 @@ class Medium(Protocol):
             The rupture.
         station : Station
             The station.
-        frequency_hz : np.ndarray
+        frequency_hz : Vector
             Frequencies, more than zero.
 
         Returns
         -------
-        np.ndarray
+        Matrix
             Gain in amplitude, (source, frequency).
         """
         ...
@@ -134,20 +135,20 @@ class Layers:
 
     Parameters
     ----------
-    thickness_km : np.ndarray
+    thickness_km : Vector
         Thickness of each layer. The model ignores the last value.
-    vs_km_s : np.ndarray
+    vs_km_s : Vector
         Shear-wave speed.
-    density_g_cm3 : np.ndarray
+    density_g_cm3 : Vector
         Density.
-    qs : np.ndarray
+    qs : Vector
         Shear-wave quality factor Q0, in Q(f) = Q0 f^x.
     """
 
-    thickness_km: np.ndarray
-    vs_km_s: np.ndarray
-    density_g_cm3: np.ndarray
-    qs: np.ndarray
+    thickness_km: Vector
+    vs_km_s: Vector
+    density_g_cm3: Vector
+    qs: Vector
 
     def __post_init__(self) -> None:
         """Make sure that the layers are correct, and make the half-space infinite."""
@@ -163,26 +164,26 @@ class Layers:
             raise ValueError("Layers needs one value of each property per layer")
 
     @property
-    def top_km(self) -> np.ndarray:
-        """np.ndarray: Depth to the top of each layer."""
+    def top_km(self) -> Vector:
+        """Vector: Depth to the top of each layer."""
         return np.concatenate([[0.0], np.cumsum(self.thickness_km[:-1])])
 
-    def index(self, depth_km: np.ndarray) -> np.ndarray:
+    def index(self, depth_km: Vector) -> Indices:
         """Find the layer that contains each depth.
 
         Parameters
         ----------
-        depth_km : np.ndarray
+        depth_km : Vector
             Depths below the surface.
 
         Returns
         -------
-        np.ndarray
+        Indices
             Index of each layer. At an interface, this is the layer above.
         """
         return np.searchsorted(self.top_km, depth_km, side="left") - 1
 
-    def properties_at(self, sources: Sources) -> tuple[np.ndarray, np.ndarray]:
+    def properties_at(self, sources: Sources) -> tuple[Vector, Vector]:
         """Find the speed and density of the layer that contains each source.
 
         Parameters
@@ -192,9 +193,9 @@ class Layers:
 
         Returns
         -------
-        vs_km_s : np.ndarray
+        vs_km_s : Vector
             Shear-wave speed at each source.
-        density_g_cm3 : np.ndarray
+        density_g_cm3 : Vector
             Density at each source.
         """
         layer = self.index(sources.depth_km)
@@ -219,8 +220,8 @@ class Layers:
         return _trace(self, sources.depth_km, range_km, azimuth_rad)
 
     def site_gain(
-        self, sources: Sources, station: Station, frequency_hz: np.ndarray
-    ) -> np.ndarray:
+        self, sources: Sources, station: Station, frequency_hz: Vector
+    ) -> Matrix:
         """Calculate the quarter-wavelength site gain, Boore & Joyner (1997).
 
         Parameters
@@ -229,19 +230,19 @@ class Layers:
             The rupture.
         station : Station
             The station. It has no effect, because the layers are the same everywhere.
-        frequency_hz : np.ndarray
+        frequency_hz : Vector
             Frequencies, more than zero.
 
         Returns
         -------
-        np.ndarray
+        Matrix
             Gain in amplitude, (source, frequency).
         """
         bottoms, which = np.unique(self.index(sources.depth_km), return_inverse=True)
         return np.stack([_site_gain(self, k, frequency_hz) for k in bottoms])[which]
 
 
-def _geodesic(sources: Sources, station: Station) -> tuple[np.ndarray, np.ndarray]:
+def _geodesic(sources: Sources, station: Station) -> tuple[Vector, Vector]:
     """Calculate distance (km) and azimuth (radians) from each source to the station."""
     from_lon, from_lat, to_lon, to_lat = np.broadcast_arrays(
         sources.longitude_deg,
@@ -255,9 +256,9 @@ def _geodesic(sources: Sources, station: Station) -> tuple[np.ndarray, np.ndarra
 
 def _trace(
     layers: Layers,
-    depth_km: np.ndarray,
-    range_km: np.ndarray,
-    azimuth_rad: np.ndarray,
+    depth_km: Vector,
+    range_km: Vector,
+    azimuth_rad: Vector,
 ) -> Rays:
     """Find the ray that reaches the surface at each range.
 
@@ -289,7 +290,7 @@ def _trace(
     )
 
 
-def _site_gain(layers: Layers, bottom: int, frequency_hz: np.ndarray) -> np.ndarray:
+def _site_gain(layers: Layers, bottom: int, frequency_hz: Vector) -> Vector:
     """Calculate the quarter-wavelength site gain, Boore & Joyner (1997).
 
     `bottom` is the index of the layer that contains the source. This layer has no lower

@@ -3,6 +3,7 @@
 import numpy as np
 
 from hf_simulation.sources import Sources
+from hf_simulation.types import Array, Matrix, Vector
 
 CONE = np.radians(45.0)  # half-width of the horizontals' average, G&P (2010)
 VERTICAL_CONE = np.radians(40.0)
@@ -10,7 +11,7 @@ NODE, WEIGHT = np.polynomial.legendre.leggauss(5)
 NODE, WEIGHT = CONE * NODE, WEIGHT / 2.0
 
 
-def _moment_tensor(strike: np.ndarray, dip: np.ndarray, rake: np.ndarray) -> np.ndarray:
+def _moment_tensor(strike: Array, dip: Array, rake: Array) -> Array:
     """Calculate the moment tensor of a unit double couple. Angles are in radians.
 
     The axes are (north, east, down). Each tensor is a row of nine values.
@@ -23,7 +24,7 @@ def _moment_tensor(strike: np.ndarray, dip: np.ndarray, rake: np.ndarray) -> np.
     return (couple + couple.swapaxes(-1, -2)).reshape(*couple.shape[:-2], 9)
 
 
-def _shear_projection(azimuth: np.ndarray, takeoff: np.ndarray) -> np.ndarray:
+def _shear_projection(azimuth: Array, takeoff: Array) -> Array:
     """Calculate the rows (SV, SH) that change a moment tensor into radiation.
 
     The dot product of a row and a tensor is the radiation coefficient. Angles are in
@@ -37,9 +38,7 @@ def _shear_projection(azimuth: np.ndarray, takeoff: np.ndarray) -> np.ndarray:
     return motion.reshape(*motion.shape[:-2], 9)
 
 
-def _radiation(
-    sources: Sources, azimuth: np.ndarray, takeoff: np.ndarray
-) -> np.ndarray:
+def _radiation(sources: Sources, azimuth: Vector, takeoff: Vector) -> Matrix:
     """Calculate the mean radiation in a cone around each ray, (source, component).
 
     The horizontal value is the root mean square for +-45 degrees in strike, dip, rake,

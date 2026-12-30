@@ -3,6 +3,8 @@
 import numpy as np
 from numpy.typing import ArrayLike
 
+from hf_simulation.types import Array
+
 
 def _checked(
     name: str,
@@ -11,7 +13,7 @@ def _checked(
     above: float = -np.inf,
     least: float = -np.inf,
     most: float = np.inf,
-) -> np.ndarray:
+) -> Array:
     """Return the values as floats, or raise an error if one is not permitted.
 
     Values must be finite. They must be larger than `above`, and from `least` to `most`.
