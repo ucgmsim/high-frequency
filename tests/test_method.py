@@ -514,7 +514,8 @@ def test_modulated_noise_has_the_covariance_asked_for() -> None:
     last = np.array([[0.5, -0.4], [-0.4, 1.0]])
     n_step, draws = 4, 40_000
     nodes = np.stack([np.array([first @ first] * draws), [last @ last] * draws])
-    noise = synthesis._modulated_noise(nodes, n_step, np.random.default_rng(0))
+    white = np.random.default_rng(0).standard_normal((1, draws, n_step, 2))
+    noise = synthesis._modulate(white, nodes)
     assert noise.shape == (draws, 2, n_step)
     for step, root in ((0, first), (2, (first + last) / 2)):
         got = np.cov(noise[..., step].T)

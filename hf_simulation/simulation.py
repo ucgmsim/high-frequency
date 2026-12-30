@@ -10,15 +10,16 @@ from hf_simulation._checks import _checked
 from hf_simulation.duration import PathDuration
 from hf_simulation.medium import Medium, Station, _geodesic
 from hf_simulation.radiation import _radiation
-from hf_simulation.sources import Sources, _brune
+from hf_simulation.sources import Sources, _brune, _brune_shape
 from hf_simulation.synthesis import (
     PEAK,
+    _covariance,
     _fast_length,
     _low_rank,
-    _modulated_noise,
+    _modulate,
     _window,
 )
-from hf_simulation.types import Matrix, SeedVector
+from hf_simulation.types import Matrix, SeedVector, Vector
 
 COMPONENTS = ("090", "000", "ver")
 """The components of a record: east, north and vertical."""
@@ -52,6 +53,23 @@ def station_seeds(root_seed: int, station_names: Sequence[str]) -> SeedVector:
         entropy = [root_seed, int.from_bytes(digest, "little")]
         seeds[i] = np.random.SeedSequence(entropy).generate_state(1, np.uint64)[0]
     return seeds
+
+
+def _spectra(
+    sources: Sources,
+    medium: Medium,
+    station: Station,
+    corner_hz: Vector,
+    t_star_s: Vector,
+    frequency_hz: Vector,
+) -> Matrix:
+    """Calculate the part of the spectrum that differs between sources, (source, f).
+
+    This is the source's shape, the loss on the path and the site gain.
+    """
+    loss = np.pi * t_star_s[:, None] * frequency_hz ** (1.0 - station.q_exponent)
+    shape = _brune_shape(frequency_hz, corner_hz[:, None])
+    return np.exp(-loss) * shape * medium.site_gain(sources, station, frequency_hz)
 
 
 def simulate(
@@ -127,20 +145,17 @@ def simulate(
     n = _fast_length(math.ceil(max(0, -first) + 1.1 * n_record))
     frequency = np.fft.rfftfreq(n, dt_s)
     coarse = np.geomspace(frequency[1], frequency[-1], 300)
-    attenuated = np.pi * rays.t_star_s[:, None] * coarse ** (1.0 - station.q_exponent)
-    spectra = np.exp(-attenuated)
-    spectra /= 1.0 + (coarse / corner[:, None]) ** 2
-    spectra *= medium.site_gain(sources, station, coarse)
+    spectra = _spectra(sources, medium, station, corner, rays.t_star_s, coarse)
     weight, basis = _low_rank(spectra, coarse, frequency)
 
     n_step = max(1, int(length.min() / WINDOW_STEPS / dt_s))
     node = first + n_step * np.arange(math.ceil((last - first) / n_step) + 1)
     power = _window(node[:, None] * dt_s - start, length) ** 2
-    products = np.einsum("nc,nk,nl->nckl", amplitude**2, weight, weight)
-    covariance = np.tensordot(power, products, 1)
+    covariance = _covariance(power, amplitude, weight)
+    white = rng.standard_normal((len(node) - 1, 3, n_step, len(basis)))
     noise = np.zeros((3, len(basis), n))
     # The transform is circular, so what comes before the origin time wraps to the end.
-    drawn = _modulated_noise(covariance, n_step, rng)[..., : last - first]
+    drawn = _modulate(white, covariance)[..., : last - first]
     noise[..., np.arange(first, last) % n] = drawn
 
     spectrum = (basis * np.fft.rfft(noise)).sum(1) * (2.0 * np.pi * frequency) ** 2

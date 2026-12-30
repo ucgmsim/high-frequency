@@ -38,14 +38,13 @@ def _low_rank(
     """Write the spectra of all sources as sums of a small number of shared spectra.
 
     The input is (source, frequency). The output is the quantity of each shared spectrum
-    in each source, (source, k), and the shared spectra, (k, frequency). The function
-    normalizes the spectra first. Thus weak and strong sources have the same relative
-    error.
+    in each source, (source, k), and the shared spectra, (k, frequency).
     """
     level = np.sqrt((spectra**2).mean(0))
     size = np.sqrt(((spectra / level) ** 2).mean(1, keepdims=True))
     scaled = spectra / level / size
-    # Only the right side is needed, and R has the same one as thousands of rows.
+    # If scaled = Q R then R has the same singular values and right vectors. R is at most
+    # 300 by 300, where `scaled` has a row for each source.
     _, value, right = np.linalg.svd(np.linalg.qr(scaled, mode="r"), full_matrices=False)
     rank = np.count_nonzero(value > TOLERANCE * value[0])
     right = right[:rank]
@@ -55,21 +54,41 @@ def _low_rank(
     x, grid = np.log(np.maximum(frequency_hz, coarse_hz[0])), np.log(coarse_hz)
     basis = np.stack([np.interp(x, grid, row) for row in right])
     basis *= np.exp(np.interp(x, grid, np.log(level)))
+    # The rows of `right` are orthonormal, so this product projects each source on them.
     return size * (scaled @ right.T), basis
 
 
-def _modulated_noise(
-    covariance: Array4D, n_step: int, rng: np.random.Generator
-) -> Array3D:
-    """Make white Gaussian noise, (component, k, time), with a covariance that changes.
+def _covariance(power: Matrix, amplitude: Matrix, weight: Matrix) -> Array4D:
+    """Calculate the covariance of the noise into the shared spectra.
 
-    `covariance` is (node, component, k, k), with `n_step` samples between nodes. The
-    function interpolates its square root.
+    `power` is the square of each source's window, (node, source). `amplitude` is
+    (source, component) and `weight` is (source, k). The output is
+    (node, component, k, k).
+    """
+    # Source i gives a_ic w_i(t) sum_k c_ik B_k, with its own white noise. The sources are
+    # independent, so their covariances add:
+    #     C_c(t) = sum_i w_i(t)^2 a_ic^2 c_i c_i^T
+    # First the outer product for each source and component, then a matrix product over
+    # the sources, with the last three axes as one.
+    outer = weight[:, None, :, None] * weight[:, None, None, :]
+    products = (amplitude**2)[:, :, None, None] * outer
+    covariance = power @ products.reshape(len(power.T), -1)
+    return covariance.reshape(len(power), *products.shape[1:])
+
+
+def _modulate(white: Array4D, covariance: Array4D) -> Array3D:
+    """Give white noise a covariance that changes with time.
+
+    `covariance` is (node, component, k, k). `white` is (node - 1, component, step, k),
+    the independent standard normal values between each pair of nodes. The output is
+    (component, k, time). It is linear in `white`. Its covariance is `covariance` at each
+    node, and the square root is interpolated between them.
     """
     value, vector = np.linalg.eigh(covariance)
+    # V sqrt(D) V^T, the symmetric square root. It changes smoothly with time, which a
+    # Cholesky factor of a singular matrix does not.
     root = vector * np.sqrt(np.maximum(value, 0.0))[..., None, :] @ vector.mT
-    n_node, n_component, k, _ = root.shape
-    white = rng.standard_normal((n_node - 1, n_component, n_step, k))
+    n_component, n_step, k = white.shape[1:]
     part = (np.arange(n_step) / n_step)[:, None]
     noise = ((1.0 - part) * white) @ root[:-1] + (part * white) @ root[1:]
     return noise.transpose(1, 3, 0, 2).reshape(n_component, k, -1)

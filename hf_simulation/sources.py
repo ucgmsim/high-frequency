@@ -250,6 +250,11 @@ def _corner_scale(dip_deg: Vector, rake_deg: Vector, c_alpha: float) -> Vector:
     return 1.0 / (1.0 + dip * rake * c_alpha)
 
 
+def _brune_shape(frequency_hz: Array, corner_hz: Array) -> Array:
+    """Calculate the Brune (1970) displacement spectrum, for a long-period level of 1."""
+    return 1.0 / (1.0 + (frequency_hz / corner_hz) ** 2)
+
+
 def _brune(
     sources: Sources, shear_speed_km_s: Vector, c0: float, c_alpha: float
 ) -> tuple[Vector, Vector]:

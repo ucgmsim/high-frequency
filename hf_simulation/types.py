@@ -1,9 +1,11 @@
 """Array types, which give the number of axes and the data type."""
 
+from typing import Any
+
 import numpy as np
 
-type Array = np.ndarray[tuple[int, ...], np.dtype[np.float64]]
-"""Floats with any number of axes."""
+type Array = np.ndarray[tuple[Any, ...], np.dtype[np.float64]]
+"""Floats with any number of axes. It is accepted where a type below is needed."""
 
 type Vector = np.ndarray[tuple[int], np.dtype[np.float64]]
 """Floats with one axis."""
