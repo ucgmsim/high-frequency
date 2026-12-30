@@ -27,7 +27,7 @@ COMPONENTS = ("090", "000", "ver")
 
 KM = 1.0e5  # cm
 FREE_SURFACE = 2.0
-WINDOW_FACTOR = 2.12  # window length over the duration of strong shaking, Boore (1983)
+WINDOW_FACTOR = 2.12  # window length over duration. See PHYSICS.md, section 7
 WINDOW_STEPS = 100  # times the noise's covariance is worked out in the shortest window
 
 

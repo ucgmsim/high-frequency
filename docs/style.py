@@ -7,7 +7,6 @@ import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import BoundaryNorm, LinearSegmentedColormap, ListedColormap
-from matplotlib.figure import Figure
 
 mpl.use("Agg")
 mpl.rcParams.update(
@@ -28,7 +27,7 @@ VIRIDIS = (
     "#fde725 #b5de2b #6ece58 #35b779 #1f9e89 #26828e #31688e #3e4989 #482878 #440154"
 )
 """A material, such as shear-wave speed."""
-LINES = ("#2166ac", "#b2182b", "#1b7837", "#b35806")
+LINES = ("#2166ac", "#b2182b")
 """Colours for lines, in order."""
 
 
@@ -53,13 +52,11 @@ def bands(edges: Sequence[float], palette: str) -> ScalarMappable:
     return ScalarMappable(BoundaryNorm(edges, len(colours)), cmap)
 
 
-def bar(figure: Figure, scale: ScalarMappable, axes: Axes, title: str) -> None:
+def bar(scale: ScalarMappable, axes: Axes, title: str) -> None:
     """Draw a colour bar that fills some axes and labels the edge of each band.
 
     Parameters
     ----------
-    figure : Figure
-        The figure.
     scale : ScalarMappable
         The bands.
     axes : Axes
@@ -68,7 +65,7 @@ def bar(figure: Figure, scale: ScalarMappable, axes: Axes, title: str) -> None:
         What the colours mean, with the unit.
     """
     edges = scale.norm.boundaries
-    colours = figure.colorbar(
+    colours = axes.figure.colorbar(
         scale, cax=axes, orientation="horizontal", spacing="uniform", ticks=edges
     )
     labels = [f"{edge:g}" for edge in edges]

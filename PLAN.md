@@ -3,7 +3,8 @@
 This package was a Rust port of EMOD3D's `hb_high`: 6,350 lines of Rust, 630 of bindings and
 900 of Python. It is now about 1,000 lines of Python, more than half of them docstrings.
 `PHYSICS.md` explains the method. This page records the evidence for the change and what is
-left to do. Delete it once the workflow has switched.
+left to do. Delete it once the workflow has switched, and move the
+table of evidence to `PHYSICS.md` first.
 
 ## Left to do
 

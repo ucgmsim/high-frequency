@@ -3,7 +3,7 @@
 ![Peak acceleration across the South Island from an Alpine Fault rupture, with the records at four towns](https://raw.githubusercontent.com/ucgmsim/high-frequency/master/docs/images/alpine_shaking.png)
 
 *High-frequency shaking from a rupture of the Alpine Fault, one of the slip models of
-CyberShake New Zealand: 2,827 point sources, and 1,526 stations 10 km apart. The rupture
+CyberShake New Zealand: 1,834 point sources, and 1,526 stations 10 km apart. The rupture
 starts at the star and runs north-east at 2.8 km/s, a speed chosen for this picture. The
 ground is the 1-D model. `docs/shaking.py` draws it again.*
 
@@ -14,7 +14,7 @@ a low-frequency simulation. It is the method of Graves and Pitarka
 [SCEC Broadband Platform](https://github.com/SCECcode/bbp) (BBP), rewritten in numpy.
 
 - **One draw for each record.** The noise of all sources is drawn as one Gaussian process, so
-  2,827 sources take 0.2 s a station.
+  a rupture of 2,827 sources takes 0.2 s a station.
 - **Ground in one or three dimensions.** Rays bend through a 3-D velocity model, or cross flat
   layers.
 - **Any mixture of sources.** A rupture is a table, and its sources can differ in size.
@@ -81,13 +81,14 @@ layers = hf.Layers(
     density_g_cm3=np.array([2.1, 2.6, 2.8]),
     qs=np.array([50.0, 150.0, 180.0]),
 )
+station = hf.Station(172.3, -43.4, kappa_s=0.045, q_exponent=0.6)
 
 # One station. The record is (component, time) in cm/s²: east, north and vertical.
 seed = hf.station_seeds(1234, ["CHCH"])[0]
 record = hf.simulate(
     sources,
     layers,
-    hf.Station(172.3, -43.4, kappa_s=0.045, q_exponent=0.6),
+    station,
     hf.BOORE_THOMPSON_2014,
     duration_s=40.0,
     dt_s=0.01,
@@ -145,7 +146,6 @@ def basin(east_km, north_km, depth_km):  # your velocity model goes here
 east, north = np.arange(1500.0, 1580.0), np.arange(5150.0, 5230.0)  # km, 1 km apart
 vs = basin(*np.meshgrid(east, north, samples, indexing="ij"))
 slowness = (1.0 / vs) @ weights
-station = hf.Station(172.3, -43.4, kappa_s=0.045, q_exponent=0.6)
 here = pyproj.Transformer.from_crs(4326, 2193, always_xy=True).transform(172.3, -43.4)
 column = basin(here[0] / 1e3, here[1] / 1e3, samples)
 
@@ -171,7 +171,7 @@ levels 50 m apart at the surface. PHYSICS.md section 8 has the errors for other 
 
 ## Differences from the SCEC BBP
 
-Checked against `hb_high_v6.0.5` and the settings in `hfsims_cfg.py`, as of the BBP's July 2022
+Checked against `hb_high_v6.0.5` and the default settings in `hfsims_cfg.py`, as of the BBP's July 2022
 commit `fbf1b3f`.
 
 ### The same model, worked out another way
@@ -186,7 +186,7 @@ The means of 300 agree: the overall level is within 0.2%. `docs/one_draw.py` dra
 | Noise | A window and a transform for each source | One Gaussian process with the covariance of the sum |
 | Source spectrum | A Brune spectrum times Frankel's factor | The Brune spectrum that this is equal to |
 | Horizontal radiation | The mean of 1,000 random draws for each source | The integral that they estimate |
-| Site gain | Interpolated from 20 frequencies | Worked out at 300 |
+| Site gain | Interpolated from 20 frequencies | Interpolated from 300 |
 | Subfaults | One average size for the fault | Each source has its own area. Equal areas give the BBP's √N |
 
 ### Changes to the model
@@ -210,7 +210,6 @@ acceleration 16 to 25% higher, and a 5-95% significant duration of 54 to 62% as 
 | | BBP | Here |
 |---|---|---|
 | Stress drop | 50 bars, adjusted for the rupture's area and magnitude | `stress_drop_bars`, for each source |
-| Rupture speed over shear-wave speed | Drawn for the event, 0.675 to 0.875 | `rupture_speed_fraction`, 0.8 by default |
 | Q₀ | 57 + 34 Vs, with Vs in km/s | `qs` |
 
 ---
@@ -228,7 +227,7 @@ The package has no region built in, and does not check whether a value suits you
 | `path_duration` | none | `BOORE_THOMPSON_2014` | the same, for active crust | `BOORE_THOMPSON_2015` is for stable continents |
 | `c0` | none | 2.1 | 2.0 | 2.1 (2010), 2.0 (2015) |
 | `c_alpha` | none | 0.1 | 0.1 | |
-| `rupture_speed_fraction(fraction=)` | 0.8 | 0.8 | 0.675 to 0.875 | 0.8 (2010) |
+| `rupture_speed_fraction(fraction=)` | 0.8 | 0.8 | 0.675 to 0.875, drawn for the event | 0.8 (2010) |
 | `rupture_speed_fraction(shallow=)` | 0.6 | 0.6 | 0.6 | 0.7 (2010) |
 | `rupture_speed_fraction(deep=)` | 0.6 | 0.6 | 0.6 | 0.7 (2015) |
 | `scatter_rupture_speed(sigma=)` | 0.1 | 0.1 | 0.1 | |
@@ -247,8 +246,7 @@ On one core of an i5-12400F, at 0.01 s:
 | Mw 6.5 | 126 | 42 ms | 24 ms |
 | Alpine Fault | 2,827 | 3,400 ms | 230 ms |
 
-These are for the 1-D model. A 3-D grid adds about 0.07 ms a source. [PLAN.md](PLAN.md)
-has more cases, and the comparison of the results.
+These are for the 1-D model. A 3-D grid adds about 0.07 ms a source.
 
 ---
 

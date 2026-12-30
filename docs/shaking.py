@@ -1,6 +1,6 @@
 """Draw the README's map of shaking, and the animation of it, for an Alpine Fault rupture.
 
-The rupture is `AlpineF2K` of `tests/data`, a CyberShake New Zealand slip model of 2,827
+The rupture is `AlpineF2K` of `tests/data`, a CyberShake New Zealand slip model of 1,834
 sources. That file has no rupture times, so here the rupture spreads from the fault's
 south-west end at a steady speed. The ground is production's 1-D model. A coastline, such
 as Natural Earth's (public domain, https://www.naturalearthdata.com), gives the land. It
@@ -12,7 +12,6 @@ takes about two minutes on six cores::
 
 import dataclasses
 import functools
-import os
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -27,7 +26,8 @@ from PIL import Image
 from style import HEAT, LINES, bands, bar
 
 import hf_simulation as hf
-from ground import NEW_ZEALAND, real_rupture
+from ground import NEW_ZEALAND, real_rupture, simulate
+from hf_simulation.sources import WGS84
 
 CELL_KM = 10.0
 BOX_KM = (1070.0, 4740.0, 1730.0, 5520.0)  # west, south, east, north, in EPSG:2193
@@ -45,38 +45,28 @@ TOWNS = {
 NZTM = pyproj.Transformer.from_crs(4326, 2193, always_xy=True)
 
 
+@functools.cache
 def rupture() -> hf.Sources:
     """The slip model, with rupture times that grow with distance from one end."""
     still = real_rupture("AlpineF2K")
-    first = np.argmin(still.latitude_deg - 1e-3 * still.depth_km)
-    here = [np.full(still.depth_km.shape, v[first]) for v in vars(still).values()]
-    _, _, metres = pyproj.Geod(ellps="WGS84").inv(
-        here[0], here[1], still.longitude_deg, still.latitude_deg
+    longitude, latitude = still.longitude_deg, still.latitude_deg
+    first = np.argmin(latitude - 1e-3 * still.depth_km)
+    _, _, metres = WGS84.inv(
+        np.full_like(longitude, longitude[first]),
+        np.full_like(latitude, latitude[first]),
+        longitude,
+        latitude,
     )
     distance = np.hypot(metres / 1000.0, still.depth_km - still.depth_km[first])
     return dataclasses.replace(still, rupture_time_s=distance / RUPTURE_SPEED_KM_S)
 
 
-@functools.cache
-def _rupture() -> hf.Sources:
-    return rupture()
-
-
 def shake(place: tuple[float, float, int]) -> np.ndarray:
     """The record at a longitude and latitude, in g, for a seed."""
     longitude, latitude, seed = place
-    record = hf.simulate(
-        _rupture(),
-        NEW_ZEALAND,
-        hf.Station(longitude, latitude, kappa_s=0.045, q_exponent=0.6),
-        hf.BOORE_THOMPSON_2014,
-        duration_s=DURATION_S,
-        dt_s=DT_S,
-        rng=np.random.default_rng(seed),
-        c0=2.1,
-        c_alpha=0.1,
-    )
-    return record / GRAVITY
+    station = hf.Station(longitude, latitude, kappa_s=0.045, q_exponent=0.6)
+    settings = {"duration_s": DURATION_S, "dt_s": DT_S, "c0": 2.1}
+    return simulate(rupture(), seed, NEW_ZEALAND, station, **settings) / GRAVITY
 
 
 def summary(place: tuple[float, float, int]) -> tuple[float, np.ndarray]:
@@ -138,18 +128,18 @@ def main(coast: str, output: str) -> None:
         (*p, seed) for seed, p in enumerate(zip(longitude, latitude, strict=True))
     ]
     towns = [(*p, 10_000 + seed) for seed, p in enumerate(TOWNS.values())]
-    with ProcessPoolExecutor(int(os.environ.get("WORKERS", "6"))) as pool:
+    with ProcessPoolExecutor(6) as pool:
         peaks, frames = zip(*pool.map(summary, places, chunksize=16), strict=True)
         records = list(pool.map(shake, towns))
     print(len(places), "stations")
 
-    sources = _rupture()
+    sources = rupture()
     fault = np.stack(NZTM.transform(sources.longitude_deg, sources.latitude_deg)) / 1e3
     start = fault[:, np.argmin(sources.rupture_time_s)]
     town_km = np.stack(NZTM.transform(*np.array(list(TOWNS.values())).T), 1) / 1e3
     edges = [
-        *(np.arange(x.size + 1) * CELL_KM + west,),
-        *(np.arange(y.size + 1) * CELL_KM + south,),
+        np.arange(x.size + 1) * CELL_KM + west,
+        np.arange(y.size + 1) * CELL_KM + south,
     ]
 
     # The map, with the records of some towns.
@@ -169,7 +159,6 @@ def main(coast: str, output: str) -> None:
             bbox={"facecolor": "white", "edgecolor": "none", "pad": 1.0, "alpha": 0.85},
         )  # fmt: skip
     bar(
-        figure,
         scale,
         figure.add_axes((0.05, 0.055, 0.42, 0.022)),
         "Peak acceleration (g)",
@@ -191,7 +180,7 @@ def main(coast: str, output: str) -> None:
     scale = bands([0.0, 0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2], HEAT)
     moving = np.stack(frames)
     pictures = []
-    figure = plt.figure(figsize=(6.0, 7.7), dpi=100)
+    figure = plt.figure(figsize=(6.0, 7.7))
     axes = figure.add_axes((0.02, 0.12, 0.96, 0.83))
     ground_map(axes, land)
     mesh = axes.pcolormesh(*edges, values, cmap=scale.cmap, norm=scale.norm, zorder=0)
@@ -199,7 +188,6 @@ def main(coast: str, output: str) -> None:
     (broken,) = axes.plot([], [], ".", color="black", ms=2.0)
     axes.plot(*start, "*", color="white", mec="black", ms=14)
     bar(
-        figure,
         scale,
         figure.add_axes((0.08, 0.055, 0.84, 0.02)),
         "RMS acceleration over 2 s (g)",

@@ -21,6 +21,7 @@ from ground import NEW_ZEALAND, real_rupture
 from hf_simulation import simulation, synthesis
 from hf_simulation.medium import _geodesic
 from hf_simulation.radiation import _radiation
+from hf_simulation.simulation import KM
 from hf_simulation.sources import _brune
 
 STATION = hf.Station(174.6, -41.45, kappa_s=0.045, q_exponent=0.6)
@@ -35,9 +36,9 @@ def summed(sources: hf.Sources, rng: np.random.Generator) -> np.ndarray:
     speed, density = NEW_ZEALAND.properties_at(sources)
     rays = NEW_ZEALAND.trace(sources, STATION)
     moment, corner = _brune(sources, speed, C0, C_ALPHA)
-    spreading = 4.0 * np.pi * density * (speed * 1e5) ** 3 * rays.length_km * 1e5
+    spreading = 4.0 * np.pi * density * (speed * KM) ** 3 * rays.length_km * KM
     amplitude = _radiation(sources, rays.azimuth_rad, rays.takeoff_rad)
-    amplitude *= (2.0 * moment / spreading)[:, None]
+    amplitude *= (simulation.FREE_SURFACE * moment / spreading)[:, None]
     slant = np.hypot(_geodesic(sources, STATION)[0], sources.depth_km)
     length = simulation.WINDOW_FACTOR * (1.0 / corner + hf.BOORE_THOMPSON_2014(slant))
     start = sources.rupture_time_s + rays.time_s - synthesis.PEAK * length

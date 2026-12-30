@@ -19,11 +19,12 @@ from style import LINES, VIRIDIS, bands, bar
 
 import hf_simulation as hf
 from workflow import defaults
+from workflow.crs import transformers
 from workflow.nzcvm_medium import sample_medium
 from workflow.realisations import NZCVMSettings
 
 NZTM = pyproj.CRS(2193)
-TO_WGS84 = pyproj.Transformer.from_crs(NZTM, 4326, always_xy=True)
+_, TO_WGS84 = transformers(NZTM)
 NORTH_KM = 5220.0
 WEST_KM, EAST_KM = 1528.0, 1592.0
 STATION_KM = 1566.0
@@ -124,8 +125,8 @@ def main(data: str, output: str) -> None:
     whole = figure.add_axes((0.07, 0.695, 0.90, 0.255))
     close = figure.add_axes((0.07, 0.385, 0.90, 0.225))
     loss = figure.add_axes((0.07, 0.06, 0.90, 0.20))
+    edges = np.append(east, east[-1] + medium.step_km) - medium.step_km / 2
     for axes in (whole, close):
-        edges = np.append(east, east[-1] + medium.step_km) - medium.step_km / 2
         axes.pcolormesh(
             edges, np.append(0.0, down + 0.01), speed, cmap=scale.cmap, norm=scale.norm
         )
@@ -156,7 +157,6 @@ def main(data: str, output: str) -> None:
     close.set(xlim=(left, right), ylim=(bottom, 0.0))
     close.set_title("The box, with depth stretched", pad=12)
     bar(
-        figure,
         scale,
         figure.add_axes((0.22, 0.315, 0.60, 0.012)),
         "Shear-wave speed (km/s)",
