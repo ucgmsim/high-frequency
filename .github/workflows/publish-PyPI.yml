@@ -12,8 +12,7 @@ on:
         type: string
 
 jobs:
-  # sdist plus a cibuildwheel matrix (Linux, macOS, Windows) over every CPython
-  # that requires-python allows. See ucgmsim/meta-ci-action's README.
+  # An sdist and one pure-Python wheel. See ucgmsim/meta-ci-action's README.
   build:
     uses: ucgmsim/meta-ci-action/.github/workflows/build-dist.yml@v2.3
     with:
