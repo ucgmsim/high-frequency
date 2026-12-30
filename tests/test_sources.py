@@ -233,6 +233,9 @@ def test_the_mechanism_can_only_raise_the_corner_and_by_c_alpha_at_most(
         (90.0, 90.0, 1.0),
         (45.0, 180.0, 1.0),
         (45.0, -90.0, 1.0),  # normal faulting
+        # Overturned: seen from the other side, a 45 degree normal fault.
+        (135.0, 90.0, 1.0),
+        (180.0, 90.0, 1.0),
     ],
 )
 def test_only_dipping_reverse_faults_raise_the_corner(
