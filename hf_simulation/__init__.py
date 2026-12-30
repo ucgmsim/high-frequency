@@ -15,6 +15,7 @@ Simulate a magnitude 6 rupture of 5 by 6 cells at one station:
 ...     172.0, -43.5, strike_deg=40.0, dip_deg=60.0, top_depth_km=3.0,
 ...     cell_length_km=2.0, cell_width_km=2.0, shape=(5, 6),
 ... )
+>>> speed = hf.rupture_speed_fraction(depth, hypocentre_depth_km=3.0)
 >>> sources = hf.Sources(
 ...     longitude_deg=longitude,
 ...     latitude_deg=latitude,
@@ -25,7 +26,7 @@ Simulate a magnitude 6 rupture of 5 by 6 cells at one station:
 ...     rake_deg=90.0,
 ...     moment_n_m=1.1e18 / 30,
 ...     rupture_time_s=np.hypot(*np.indices((5, 6))) * 2.0 / 2.8,
-...     rupture_speed_fraction=hf.rupture_speed_fraction(depth, 3.0, rng=rng),
+...     rupture_speed_fraction=hf.scatter_rupture_speed(speed, rng=rng),
 ...     stress_drop_bars=50.0,
 ... )
 >>> layers = hf.Layers(
@@ -57,6 +58,7 @@ from hf_simulation.sources import (
     concatenate,
     plane_centres,
     rupture_speed_fraction,
+    scatter_rupture_speed,
 )
 
 __all__ = [
@@ -73,6 +75,7 @@ __all__ = [
     "concatenate",
     "plane_centres",
     "rupture_speed_fraction",
+    "scatter_rupture_speed",
     "simulate",
     "station_seeds",
 ]

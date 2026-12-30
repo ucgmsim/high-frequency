@@ -8,7 +8,7 @@ left to do. Delete it once the workflow has switched.
 ## Left to do
 
 1. **Switch the workflow.** `hf_sim.py` calls the old interface. It should build one `Sources`
-   table from the stoch file, draw `rupture_speed_fraction` once for the event, and call
+   table from the stoch file, draw `scatter_rupture_speed` once for the event, and call
    `simulate` for each station, with BLAS held to one thread per worker. The `rayset` and
    `fmax_hz` settings go. Production's `c0` is 2.1.
 2. **Validate.** Run the last release and this over the validation events, and compare
@@ -58,7 +58,7 @@ Cells agree to 31 m on planes up to 40 km long, and differ by 3.7 km at the ends
 | One noise window and transform per source | The covariance of their sum | Independent Gaussian processes add to a Gaussian process |
 | Transform ladder, plan cache, shortened-window correction, placement, end taper | One buffer per record | Noise past the record's end is never made |
 | `geographiclib-rs` | `pyproj.Geod` | The same algorithm, and the workflow already installs pyproj |
-| Rupture-velocity bands and overrides per segment | `rupture_speed_fraction` per source | The taper is one `np.interp` over depth |
+| Rupture-velocity bands and overrides per segment | `rupture_speed_fraction` and `scatter_rupture_speed` per source | The taper is one `np.interp` over depth |
 | Five numbered duration models | A `PathDuration` table | They were all piecewise linear |
 
 ## What went, with nothing in its place

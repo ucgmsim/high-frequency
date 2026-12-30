@@ -51,7 +51,8 @@ into pieces then leaves the summed spectrum at long periods alone.
     f_c = c0 V / (alpha pi dl),    dl = sqrt(a_i)
 
 `alpha` raises the corners of shallow-dipping thrusts. Rupture is slower near the surface and
-at depth, which `rupture_speed_fraction` applies.
+at depth, which `rupture_speed_fraction` applies. `scatter_rupture_speed` then varies it at
+random.
 
 **Stress drop** moves the corner but not the long-period level: the corner goes as
 `sqrt(stress)` and the high-frequency level as `stress`. That is not Brune's `stress^(2/3)`,

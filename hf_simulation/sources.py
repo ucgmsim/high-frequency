@@ -176,17 +176,15 @@ def rupture_speed_fraction(
     depth_km: Array,
     hypocentre_depth_km: float,
     *,
-    rng: np.random.Generator,
     fraction: float = 0.8,
     shallow: float = 0.6,
     deep: float = 0.6,
-    sigma: float = 0.1,
 ) -> Array:
     """Calculate rupture speed / local shear-wave speed, Graves & Pitarka (2010, 2015).
 
     Rupture is slower in a shallow zone and a deep zone. The deep zone starts at 15 km,
-    or at the hypocentre if that is deeper. Call this function one time for each event,
-    not for each station.
+    or at the hypocentre if that is deeper. `scatter_rupture_speed` makes the values
+    vary at random.
 
     Parameters
     ----------
@@ -194,8 +192,6 @@ def rupture_speed_fraction(
         Depth of each source.
     hypocentre_depth_km : float
         Depth of the deepest hypocentre.
-    rng : np.random.Generator
-        Random generator for the scatter.
     fraction : float, optional
         Value between the two zones. Default: 0.8, the published value.
     shallow : float, optional
@@ -204,9 +200,6 @@ def rupture_speed_fraction(
     deep : float, optional
         Multiplier in the deep zone. Default: 0.6, the production value. The published
         value is 0.7.
-    sigma : float, optional
-        Log-normal scatter between sources. Default: 0.1, the production value.
-        Zero gives no scatter.
 
     Returns
     -------
@@ -215,9 +208,32 @@ def rupture_speed_fraction(
     """
     lower = max(0.0, hypocentre_depth_km - DEEP_KM[0])
     knots = [*SHALLOW_KM, DEEP_KM[0] + lower, DEEP_KM[1] + lower]
-    mean = fraction * np.interp(depth_km, knots, [shallow, 1.0, 1.0, deep])
-    scatter = np.exp(sigma * rng.standard_normal(np.shape(depth_km)))
-    return np.minimum(mean * scatter, FASTEST)
+    return fraction * np.interp(depth_km, knots, [shallow, 1.0, 1.0, deep])
+
+
+def scatter_rupture_speed(
+    fraction: Array, *, rng: np.random.Generator, sigma: float = 0.1
+) -> Array:
+    """Multiply each rupture speed by log-normal noise, up to a ceiling.
+
+    Call this function one time for each event, not for each station.
+
+    Parameters
+    ----------
+    fraction : Array
+        Rupture speed / local shear-wave speed. See `rupture_speed_fraction`.
+    rng : np.random.Generator
+        Random generator for the noise.
+    sigma : float, optional
+        Standard deviation of the logarithm. Default: 0.1, the production value.
+
+    Returns
+    -------
+    Array
+        The value at each source, 1.4 or less.
+    """
+    noise = np.exp(sigma * rng.standard_normal(fraction.shape))
+    return np.minimum(fraction * noise, FASTEST)
 
 
 def _corner_scale(dip_deg: Vector, rake_deg: Vector, c_alpha: float) -> Vector:

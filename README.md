@@ -37,7 +37,8 @@ record = hf.simulate(  # (component, time), cm/s²
 **A rupture is a table of point sources.** Each has a position, area, mechanism, moment,
 rupture time, rupture speed and stress drop. The fields of `Sources` broadcast, so a shared
 value can be a scalar and a fault can stay as grids. `plane_centres` places the cells of a
-plane, `rupture_speed_fraction` slows rupture in the weak zones, and `concatenate` joins
+plane, `rupture_speed_fraction` slows rupture in the weak zones,
+`scatter_rupture_speed` varies it at random, and `concatenate` joins
 planes. The caller works out the moments. The 1-D model is not used for that.
 
 **`simulate` does one station.** Give each station the generator its seed makes, and the
@@ -69,7 +70,7 @@ The package has no region built in, and does not check whether a value suits you
 | `rupture_speed_fraction(fraction=)` | 0.8 | Graves & Pitarka (2010). |
 | `rupture_speed_fraction(shallow=)` | 0.6 | New Zealand's calibrated value. Published: 0.7. |
 | `rupture_speed_fraction(deep=)` | 0.6 | Production. Published (2015): 0.7. |
-| `rupture_speed_fraction(sigma=)` | 0.1 | Production. No published source is recorded here. |
+| `scatter_rupture_speed(sigma=)` | 0.1 | Production. No published source is recorded here. |
 
 ## History
 

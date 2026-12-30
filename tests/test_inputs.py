@@ -193,28 +193,24 @@ def test_a_plane_lies_along_strike_and_dips_to_the_right(
 
 def test_rupture_slows_in_both_weak_zones() -> None:
     depth = np.array([0.0, 5.0, 6.5, 8.0, 15.0, 17.5, 20.0, 40.0])
-    fraction = sources.rupture_speed_fraction(
-        depth, 10.0, rng=np.random.default_rng(0), shallow=0.5, deep=0.7, sigma=0.0
-    )
+    fraction = sources.rupture_speed_fraction(depth, 10.0, shallow=0.5, deep=0.7)
     np.testing.assert_allclose(
         fraction / 0.8, [0.5, 0.5, 0.75, 1.0, 1.0, 0.85, 0.7, 0.7]
     )
 
 
 def test_the_deep_zone_starts_below_the_hypocentre() -> None:
-    fraction = sources.rupture_speed_fraction(
-        np.array([22.0, 24.5, 27.0]), 22.0, rng=np.random.default_rng(0), sigma=0.0
-    )
+    fraction = sources.rupture_speed_fraction(np.array([22.0, 24.5, 27.0]), 22.0)
     np.testing.assert_allclose(fraction, [0.8, 0.64, 0.48])
 
 
 def test_rupture_speed_scatters_log_normally_up_to_a_ceiling() -> None:
     rng = np.random.default_rng(0)
-    depth = np.full(100_000, 10.0)
-    logs = np.log(sources.rupture_speed_fraction(depth, 10.0, rng=rng) / 0.8)
+    fraction = np.full(100_000, 0.8)
+    logs = np.log(sources.scatter_rupture_speed(fraction, rng=rng) / 0.8)
     assert logs.mean() == pytest.approx(0.0, abs=2e-3)
     assert logs.std() == pytest.approx(0.1, rel=0.02)
-    wild = sources.rupture_speed_fraction(depth, 10.0, rng=rng, sigma=2.0)
+    wild = sources.scatter_rupture_speed(fraction, rng=rng, sigma=2.0)
     assert wild.max() == 1.4
 
 
