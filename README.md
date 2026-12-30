@@ -28,6 +28,7 @@ record = hf.simulate(  # (component, time), cm/s²
     dt_s=0.01,
     rng=np.random.default_rng(seeds[0]),
     c0=2.1,
+    c_alpha=0.1,
 )
 ```
 
@@ -64,7 +65,7 @@ The package has no region built in, and does not check whether a value suits you
 | `Station.q_exponent` | none | New Zealand production uses 0.6. |
 | `path_duration` | none | Production uses `BOORE_THOMPSON_2014`, for active crustal regions. `BOORE_THOMPSON_2015` is for stable continental regions. |
 | `c0` | none | Graves & Pitarka (2015) use 2.0. Their 2010 paper and production use 2.1. |
-| `c_alpha` | 0.1 | Production. No published source is recorded here. |
+| `c_alpha` | none | Production uses 0.1. No published source is recorded here. |
 | `rupture_speed_fraction(fraction=)` | 0.8 | Graves & Pitarka (2010). |
 | `rupture_speed_fraction(shallow=)` | 0.6 | New Zealand's calibrated value. Published: 0.7. |
 | `rupture_speed_fraction(deep=)` | 0.6 | Production. Published (2015): 0.7. |

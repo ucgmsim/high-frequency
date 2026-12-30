@@ -48,7 +48,7 @@ def make_sources(**columns: Any) -> sources.Sources:
 
 
 def simulate(rupture: sources.Sources, seed: int = 0, **settings: float) -> np.ndarray:
-    options = {"duration_s": 40.0, "dt_s": 0.01, "c0": 2.0} | settings
+    options = {"duration_s": 40.0, "dt_s": 0.01, "c0": 2.0, "c_alpha": 0.1} | settings
     rng = np.random.default_rng(seed)
     return simulation.simulate(
         rupture, CRUST, STATION, duration.BOORE_THOMPSON_2014, rng=rng, **options
@@ -333,7 +333,15 @@ class Turned:
 def simulate_in(ground: medium.Medium, rupture: sources.Sources) -> np.ndarray:
     rng, model = np.random.default_rng(0), duration.BOORE_THOMPSON_2014
     return simulation.simulate(
-        rupture, ground, STATION, model, duration_s=40.0, dt_s=0.01, rng=rng, c0=2.0
+        rupture,
+        ground,
+        STATION,
+        model,
+        duration_s=40.0,
+        dt_s=0.01,
+        rng=rng,
+        c0=2.0,
+        c_alpha=0.1,
     )
 
 
@@ -406,6 +414,7 @@ def test_the_mean_power_spectrum_is_the_model() -> None:
                 dt_s=dt,
                 rng=np.random.default_rng(seed),
                 c0=2.0,
+                c_alpha=0.1,
             )
             for seed in range(seeds)
         ]

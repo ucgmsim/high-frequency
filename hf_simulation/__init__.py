@@ -38,7 +38,7 @@ Simulate a magnitude 6 rupture of 5 by 6 cells at one station:
 >>> seed = hf.station_seeds(1234, ["CHCH"])[0]
 >>> record = hf.simulate(
 ...     sources, layers, station, hf.BOORE_THOMPSON_2014,
-...     duration_s=40.0, dt_s=0.01, rng=np.random.default_rng(seed), c0=2.1,
+...     duration_s=40.0, dt_s=0.01, rng=np.random.default_rng(seed), c0=2.1, c_alpha=0.1,
 ... )
 >>> record.shape
 (3, 4000)

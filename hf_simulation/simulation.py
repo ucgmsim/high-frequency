@@ -64,7 +64,7 @@ def simulate(
     dt_s: float,
     rng: np.random.Generator,
     c0: float,
-    c_alpha: float = 0.1,
+    c_alpha: float,
 ) -> Matrix:
     """Simulate the ground acceleration at one station.
 
@@ -91,9 +91,9 @@ def simulate(
     c0 : float
         Corner-frequency constant. The production value is 2.1. The value in Graves &
         Pitarka (2015) is 2.0.
-    c_alpha : float, optional
-        Effect of the mechanism on the corner frequency. Default: 0.1, the production
-        value.
+    c_alpha : float
+        Effect of the mechanism on the corner frequency. The production value is 0.1.
+        Zero gives no effect.
 
     Returns
     -------
