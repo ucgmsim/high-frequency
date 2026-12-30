@@ -46,8 +46,8 @@ order of the stations, or how they are split between workers, changes nothing. R
 once with one process or thread per core, and set `OPENBLAS_NUM_THREADS=1` first (or
 your BLAS's equivalent), or the workers compete for cores.
 
-**The ground is a `Medium`.** `Layers` is the 1-D model, and the only one in the package.
-`simulate` takes any object with the same three methods, so a 3-D model can replace it:
+**The ground is a `Medium`.** `Layers` is a 1-D model and `GridMedium` a 3-D one, which the
+caller fills. `simulate` takes any object with the same three methods:
 
 | Method | Answers |
 |---|---|

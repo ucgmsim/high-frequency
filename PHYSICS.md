@@ -130,6 +130,47 @@ The three components have independent noise, as in the original.
 - **The vertical component** follows the production code, which averages it differently from
   the horizontals (section 5).
 
+## 8. Ground in three dimensions (`grid.py`)
+
+`GridMedium` replaces the flat layers of sections 3 and 4 with values on a grid, linear
+between its points. The caller makes the grid. Depths are below the ground, so the ground is
+flat.
+
+**Ray.** Fermat's principle: of the paths near it, the ray is the quickest. The code moves a
+chain of 80 points until no step makes it quicker. Its time is like the energy of a stretched
+string whose tension is the slowness, so each step goes to where that string would rest. The
+points crowd towards the station, where the speed changes most. The ray gives the length,
+the time, `t*` and the direction at the source, as in section 3.
+
+**Levels.** Do not read the model at the grid's levels alone. The ground jumps at the floor of
+a basin, and the levels miss where. `level_weights` averages finer samples onto the levels,
+which keeps the vertical travel time. Average the slowness and `slowness / Q`, because time
+and `t*` add those up. This also smooths the jumps, which otherwise stop rays from bending.
+
+These are the errors at the 20% of stations with the sharpest change sideways, for 40 by 40 km
+of the New Zealand model at the edge of the Canterbury basin. The columns are 200 m apart. The
+reference is the quickest of 24 rays through 50 m columns.
+
+| Levels | Time, 95% within | `t*`, 95% within | Direction, 95% within |
+|---|---|---|---|
+| 151, every 200 m, read at the level | 2.2% | 9.4% | 7.6 degrees |
+| 54, 50 m apart at the surface, read at the level | 1.5% | 5.0% | 7.4 degrees |
+| 36, 50 m apart at the surface, averaged | 0.6% | 2.1% | 5.3 degrees |
+
+Columns 100 m apart gain nothing, because by then most of the error is in the bending.
+
+**Site gain.** As in section 4, down a `Column` of the station's own.
+
+**The limit.** Bending finds the quickest path near the arc it starts from, and that is not
+always the quickest of all. The arc sags by a fifth of the range, because a straight start
+stays in slow ground. In real basins this costs little. At five of the sharpest stations of
+the block above, against the first arrivals of an eikonal solver, half the rays are less than
+0.5% late and 99% less than 2.1%. It costs more beside a cliff. In a basin 2 km deep with a
+wall straight down and rock four times as fast, half the rays to a station 200 m inside the
+wall are over 17% late. The first arrival there climbs the rock and turns in at the last
+moment, but the code finds the ray through the basin. The effect fades within about 2 km of
+the wall. `tests/test_grid.py` holds the code to both.
+
 ## References
 
 - Anderson & Hough (1984). A model for the shape of the Fourier amplitude spectrum of

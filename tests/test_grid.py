@@ -24,6 +24,7 @@ from hypothesis import assume, example, given, settings
 from hypothesis import strategies as st
 
 import hf_simulation as hf
+from ground import make_sources
 
 NZTM = pyproj.CRS.from_epsg(2193)
 TO_WGS84 = pyproj.Transformer.from_crs(NZTM, 4326, always_xy=True)
@@ -52,18 +53,8 @@ def place(east_km: np.ndarray, north_km: np.ndarray) -> tuple[np.ndarray, np.nda
 def sources_at(points: np.ndarray) -> hf.Sources:
     """Sources at (east, north, down) from the station, (axis, source)."""
     longitude, latitude = place(points[0], points[1])
-    return hf.Sources(
-        longitude_deg=longitude,
-        latitude_deg=latitude,
-        depth_km=points[2],
-        area_km2=np.array(4.0),
-        strike_deg=np.array(40.0),
-        dip_deg=np.array(60.0),
-        rake_deg=np.array(90.0),
-        moment_n_m=np.array(1e17),
-        rupture_time_s=np.array(0.0),
-        rupture_speed_fraction=np.array(0.8),
-        stress_drop_bars=np.array(50.0),
+    return make_sources(
+        longitude_deg=longitude, latitude_deg=latitude, depth_km=points[2]
     )
 
 
@@ -220,10 +211,9 @@ def test_levels_keep_the_vertical_travel_time_of_any_samples(
     np.testing.assert_allclose(weights.sum(axis=1), 1.0)
     assert np.all(weights >= 0.0)
     # Each one is local: it does not see past the levels on either side.
-    for row, below in zip(weights[:-1], depth[1:], strict=True):
-        assert not row[samples >= below].any()
-    for row, above in zip(weights[1:], depth[:-1], strict=True):
-        assert not row[samples <= above].any()
+    above, below = depth[:-1, None], depth[1:, None]
+    assert not weights[:-1][samples >= below].any()
+    assert not weights[1:][samples <= above].any()
 
 
 @pytest.mark.parametrize("depth", [[0.0, 0.5, 2.0], [0.0, 1.0]])
@@ -249,6 +239,13 @@ def test_rays_in_uniform_rock_are_straight(
     np.testing.assert_allclose(rays.time_s, rays.length_km / speed, rtol=1e-5)
     np.testing.assert_allclose(rays.t_star_s, rays.time_s / q, rtol=1e-5)
     np.testing.assert_allclose(directions(rays, points), -points / chord, atol=0.03)
+    # The azimuth is from true north, which is 0.9 degrees from grid north here.
+    far = np.hypot(points[0], points[1]) > 1.0
+    true, _, _ = pyproj.Geod(ellps="WGS84").inv(
+        *place(points[0], points[1]), *place(0.0 * points[0], 0.0 * points[1])
+    )
+    turn = (rays.azimuth_rad - np.radians(true))[far]
+    np.testing.assert_allclose(np.sin(turn), 0.0, atol=2e-3)
 
 
 @UNTIMED
@@ -305,7 +302,9 @@ def test_rays_are_circles_where_speed_changes_steadily(
     t_star = (centre / height + (apart - centre) / top) / (50.0 * steepness**2 * radius)
     np.testing.assert_allclose(rays.t_star_s, t_star, rtol=2e-3)
     leaving = (height * plane + centre * normal[:, None]) / radius
-    np.testing.assert_allclose(directions(rays, points), leaving, atol=0.04)
+    # A ray stops when a step saves under 5 ms. That is more of a bend in a short ray.
+    miss = np.abs(directions(rays, points) - leaving).max(axis=0)
+    assert np.all(miss < np.where(chord > 10.0, 0.01, 0.04))
 
 
 @st.composite
@@ -686,7 +685,7 @@ def test_a_grid_of_more_than_2_to_the_31_points_is_read_at_its_far_corner(
         crs=NZTM,
         corner_km=(CENTRE_KM[0] - far[0], CENTRE_KM[1] - far[1]),
         step_km=0.2,
-        depth_km=0.01 * np.arange(shape[2]),
+        depth_km=np.linspace(0.0, 59.99, shape[2]),
         slowness_s_km=grid,
         density_g_cm3=grid,
         qs=grid,
@@ -766,6 +765,33 @@ def test_vs30_is_30_m_over_the_time_to_cross_it(
     time = np.trapezoid(np.interp(fine, depth, slowness), fine)
     column = hf.Column(depth, slowness, np.full(5, 2.0))
     assert column.vs30 == pytest.approx(30.0 / time, rel=1e-6)
+
+
+# --- In a simulation ------------------------------------------------------------------
+
+
+def test_uniform_rock_gives_the_record_that_layers_give() -> None:
+    values = np.array([3.5]), np.array([2.7]), np.array([200.0])
+    layers = hf.Layers(np.array([np.inf]), *values)
+    uniform = make_medium(
+        lambda *_: np.float64(3.5), lambda *_: np.float64(200.0), step_km=80.0
+    )
+    rupture = sources_at(np.array([[10.0, 14.0], [-20.0, -20.0], [8.0, 12.0]]))
+    found, expected = (
+        hf.simulate(
+            rupture,
+            ground,
+            STATION,
+            hf.BOORE_THOMPSON_2014,
+            duration_s=30.0,
+            dt_s=0.01,
+            rng=np.random.default_rng(0),
+            c0=2.1,
+            c_alpha=0.1,
+        )
+        for ground in (uniform, layers)
+    )
+    np.testing.assert_allclose(found, expected, atol=0.01 * np.abs(expected).max())
 
 
 # --- Bad input ------------------------------------------------------------------------

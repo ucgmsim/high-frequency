@@ -5,11 +5,12 @@ ground on a grid, and finds each ray by bending. The ground just under a station
 more and changes faster, so each station also has a `Column` of its own, for the site gain.
 
 The caller makes the grid. Depths are below the ground, as in the 1-D model, so the ground
-is flat here. See PHYSICS.md, section 5.
+is flat here. See PHYSICS.md, section 8.
 """
 
 import dataclasses
 import functools
+from typing import Any
 
 import numpy as np
 import pyproj
@@ -17,6 +18,16 @@ import pyproj
 from hf_simulation._checks import _checked
 from hf_simulation.medium import Rays, Station
 from hf_simulation.sources import Sources
+from hf_simulation.types import Matrix, Vector
+
+type Grid = np.ndarray[tuple[int, int, int], np.dtype[np.floating]]
+"""Values at (easting, northing, depth), in single or double precision."""
+
+type Floats = np.ndarray[tuple[Any, ...], np.dtype[np.floating]]
+"""Any number of axes, in the precision of the caller."""
+
+type Flat = np.ndarray[tuple[Any, ...], np.dtype[np.int64]]
+"""Positions in a grid as if it had one axis. They can be larger than 2^31."""
 
 NODES = 80
 """Points along a ray, its ends included.
@@ -50,17 +61,17 @@ class Column:
 
     Parameters
     ----------
-    depth_km : np.ndarray
+    depth_km : Vector
         Depth of each level, from zero down.
-    slowness_s_km : np.ndarray
+    slowness_s_km : Vector
         One over the shear-wave speed at each level.
-    density_g_cm3 : np.ndarray
+    density_g_cm3 : Vector
         Density at each level.
     """
 
-    depth_km: np.ndarray
-    slowness_s_km: np.ndarray
-    density_g_cm3: np.ndarray
+    depth_km: Vector
+    slowness_s_km: Vector
+    density_g_cm3: Vector
 
     def __post_init__(self) -> None:
         """Make sure that the levels and values are correct."""
@@ -71,14 +82,14 @@ class Column:
             ):
                 raise ValueError("Column needs one value of each property per level")
 
-    def sums(self) -> tuple[np.ndarray, np.ndarray]:
+    def sums(self) -> tuple[Vector, Vector]:
         """Sum time, and density over time, from the surface to each level.
 
         Returns
         -------
-        time_s : np.ndarray
+        time_s : Vector
             Shear-wave travel time to each level.
-        mass : np.ndarray
+        mass : Vector
             Integral of density over that time.
         """
         time = np.diff(self.depth_km) * _middles(self.slowness_s_km)
@@ -98,7 +109,8 @@ class Column:
 class GridMedium:
     """A 3-D model of the ground, linear between the points of a grid.
 
-    Beyond its edges, the model continues with the values at the edge.
+    Beyond its edges, the model continues with the values at the edge. Average the ground
+    onto the levels with `level_weights`, and do not read it at the levels alone.
 
     The three grids can be larger than one process should hold, so nothing here copies them
     or reads them from end to end. They can be single precision, read-only, memory-mapped
@@ -113,13 +125,13 @@ class GridMedium:
         Easting and northing of the first column.
     step_km : float
         Distance between columns, the same both ways.
-    depth_km : np.ndarray
+    depth_km : Vector
         Depth of each level below the ground, from zero down. The spacing can vary.
-    slowness_s_km : np.ndarray
+    slowness_s_km : Grid
         One over the shear-wave speed, (easting, northing, depth), in C order.
-    density_g_cm3 : np.ndarray
+    density_g_cm3 : Grid
         Density, with the same shape and order.
-    qs : np.ndarray
+    qs : Grid
         Shear-wave quality factor Q0, in Q(f) = Q0 f^x, with the same shape and order.
     columns : dict
         The `Column` under each station, by its longitude and latitude.
@@ -128,10 +140,10 @@ class GridMedium:
     crs: pyproj.CRS
     corner_km: tuple[float, float]
     step_km: float
-    depth_km: np.ndarray
-    slowness_s_km: np.ndarray
-    density_g_cm3: np.ndarray
-    qs: np.ndarray
+    depth_km: Vector
+    slowness_s_km: Grid
+    density_g_cm3: Grid
+    qs: Grid
     columns: dict[tuple[float, float], Column]
 
     def __post_init__(self) -> None:
@@ -166,7 +178,7 @@ class GridMedium:
                 f" least two columns each way and {len(self.depth_km)} levels"
             )
 
-    def properties_at(self, sources: Sources) -> tuple[np.ndarray, np.ndarray]:
+    def properties_at(self, sources: Sources) -> tuple[Vector, Vector]:
         """Find the shear-wave speed and density at each source.
 
         Parameters
@@ -176,14 +188,14 @@ class GridMedium:
 
         Returns
         -------
-        vs_km_s : np.ndarray
+        vs_km_s : Vector
             Shear-wave speed at each source.
-        density_g_cm3 : np.ndarray
+        density_g_cm3 : Vector
             Density at each source.
         """
         points = self._points(sources)
         slowness, density = self._read(points, self.slowness_s_km, self.density_g_cm3)
-        return 1.0 / slowness, density
+        return 1.0 / slowness.astype(float), density.astype(float)
 
     def trace(self, sources: Sources, station: Station) -> Rays:
         """Find a ray of least travel time from each source to the station.
@@ -199,6 +211,11 @@ class GridMedium:
         -------
         Rays
             One ray for each source.
+
+        Raises
+        ------
+        ValueError
+            If a ray crosses a slowness or Q that is not finite and more than zero.
         """
         starts = self._points(sources)
         end = self._points(station)
@@ -229,8 +246,8 @@ class GridMedium:
         self,
         sources: Sources,
         station: Station,
-        frequency_hz: np.ndarray,
-    ) -> np.ndarray:
+        frequency_hz: Vector,
+    ) -> Matrix:
         """Calculate the quarter-wavelength gain of the ground beneath the station.
 
         As in `hf_simulation.Layers`, the material at the source has no lower limit.
@@ -241,13 +258,18 @@ class GridMedium:
             The rupture.
         station : Station
             The station, one of those with a column.
-        frequency_hz : np.ndarray
+        frequency_hz : Vector
             Frequencies, more than zero.
 
         Returns
         -------
-        np.ndarray
+        Matrix
             Gain in amplitude, (source, frequency).
+
+        Raises
+        ------
+        ValueError
+            If the station has no column, or its column ends above a source.
         """
         place = station.longitude_deg, station.latitude_deg
         if place not in self.columns:
@@ -277,7 +299,7 @@ class GridMedium:
         )
         return quarter * np.sqrt(speed * density / (depth * weight))
 
-    def _points(self, places: Sources | Station) -> np.ndarray:
+    def _points(self, places: Sources | Station) -> Floats:
         """Project to (easting, northing, depth), in km from the first column."""
         to_grid = _transformer(self.crs.srs)
         east, north = to_grid.transform(places.longitude_deg, places.latitude_deg)
@@ -290,8 +312,8 @@ class GridMedium:
         return points
 
     def _cells(
-        self, points: np.ndarray, origin: tuple[float, float]
-    ) -> tuple[np.ndarray, list[np.ndarray], np.ndarray]:
+        self, points: Floats, origin: tuple[float, float]
+    ) -> tuple[Flat, list[Floats], Floats]:
         """Find each point's cell: its corners' indices, the place in it, its height.
 
         The points are (easting, northing, depth) from `origin`, and the place is from 0
@@ -315,10 +337,10 @@ class GridMedium:
 
     def _read(
         self,
-        points: np.ndarray,
-        *grids: np.ndarray,
+        points: Floats,
+        *grids: Grid,
         origin: tuple[float, float] = (0.0, 0.0),
-    ) -> list[np.ndarray]:
+    ) -> list[Floats]:
         """Interpolate each grid at the points."""
         corners, place, _ = self._cells(points, origin)
         read = []
@@ -330,8 +352,8 @@ class GridMedium:
         return read
 
     def _slowness_and_gradient(
-        self, points: np.ndarray, origin: tuple[float, float]
-    ) -> tuple[np.ndarray, np.ndarray]:
+        self, points: Floats, origin: tuple[float, float]
+    ) -> tuple[Floats, Floats]:
         """Interpolate the slowness at the points, with its gradient there."""
         corners, (x, y, z), height = self._cells(points, origin)
         values = _take(self.slowness_s_km, corners)
@@ -348,7 +370,7 @@ class GridMedium:
         ]
         return values[0] + z * down, np.stack(gradient)
 
-    def _follow(self, starts: np.ndarray, end: np.ndarray) -> np.ndarray:
+    def _follow(self, starts: Floats, end: Floats) -> Floats:
         """Bend rays, and sum along them.
 
         The rows are length, travel time, t*, and the ray's direction at the source as
@@ -378,9 +400,7 @@ class GridMedium:
             ]
         ).astype(float)
 
-    def _bend(
-        self, starts: np.ndarray, end: np.ndarray, origin: tuple[float, float]
-    ) -> np.ndarray:
+    def _bend(self, starts: Floats, end: Floats, origin: tuple[float, float]) -> Floats:
         """Bend arcs into rays, (axis, source, node), by Fermat's principle.
 
         The travel time of a chain of nodes acts like the energy of a stretched string,
@@ -419,8 +439,8 @@ class GridMedium:
         return rays
 
     def _time_and_move(
-        self, rays: np.ndarray, origin: tuple[float, float]
-    ) -> tuple[np.ndarray, np.ndarray]:
+        self, rays: Floats, origin: tuple[float, float]
+    ) -> tuple[Floats, Floats]:
         """Calculate each ray's travel time, and the step that should shorten it."""
         slowness, gradient = self._slowness_and_gradient(rays, origin)
         steps = np.diff(rays)
@@ -438,8 +458,8 @@ class GridMedium:
         return (length * middle).sum(-1), move
 
 
-def level_weights(sample_km: np.ndarray, depth_km: np.ndarray) -> np.ndarray:
-    """Weights that average samples down a column onto the levels of a grid.
+def level_weights(sample_km: Vector, depth_km: Vector) -> Matrix:
+    """Make weights that average samples down a column onto the levels of a grid.
 
     A value read at the level alone is wrong wherever the ground jumps between levels. This
     average keeps the vertical travel time: the levels, joined by straight lines, have the
@@ -450,15 +470,20 @@ def level_weights(sample_km: np.ndarray, depth_km: np.ndarray) -> np.ndarray:
 
     Parameters
     ----------
-    sample_km : np.ndarray
+    sample_km : Vector
         Depths of the samples, from zero down. They include every level.
-    depth_km : np.ndarray
+    depth_km : Vector
         Depths of the levels, from zero to the last sample.
 
     Returns
     -------
-    np.ndarray
+    Matrix
         Weights, (level, sample). Each row sums to one.
+
+    Raises
+    ------
+    ValueError
+        If a level is not among the samples.
 
     Examples
     --------
@@ -489,7 +514,7 @@ def level_weights(sample_km: np.ndarray, depth_km: np.ndarray) -> np.ndarray:
     return weights / weights.sum(axis=1, keepdims=True)
 
 
-def _check_levels(depth_km: np.ndarray) -> None:
+def _check_levels(depth_km: Vector) -> None:
     """Make sure that there are levels, and that they go down from zero."""
     _checked("depth_km", depth_km)
     if len(depth_km) < 2 or depth_km[0] != 0.0 or np.any(np.diff(depth_km) <= 0.0):
@@ -508,27 +533,27 @@ def _projection(srs: str) -> pyproj.Proj:
     return pyproj.Proj(srs)
 
 
-def _take(grid: np.ndarray, indices: np.ndarray) -> np.ndarray:
+def _take(grid: Grid, indices: Flat) -> Floats:
     """Read values at flat indices, in the grid's memory and not from a copy."""
     return np.asarray(grid).reshape(-1).take(indices)
 
 
-def _dot(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+def _dot(a: Floats, b: Floats) -> Floats:
     """Multiply vectors whose components are along the first axis."""
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
 
-def _norm(vectors: np.ndarray) -> np.ndarray:
+def _norm(vectors: Floats) -> Floats:
     """Calculate the lengths of vectors whose components are along the first axis."""
     return np.sqrt(_dot(vectors, vectors))
 
 
-def _middles(values: np.ndarray) -> np.ndarray:
+def _middles(values: Floats) -> Floats:
     """Average each pair of neighbours along the last axis."""
     return 0.5 * (values[..., 1:] + values[..., :-1])
 
 
-def _rest(tension: np.ndarray, force: np.ndarray) -> np.ndarray:
+def _rest(tension: Floats, force: Floats) -> Floats:
     """Find where strings, held at both ends, come to rest under a force on their nodes.
 
     The pull in a string, tension times stretch, drops by the force at each node. That
