@@ -40,6 +40,19 @@ def _low_rank(
     The input is (source, frequency). The output is the quantity of each shared spectrum
     in each source, (source, k), and the shared spectra, (k, frequency).
     """
+    # The goal is one Fourier transform for each shared spectrum. The usual method needs
+    # one for each source, because each source has its own spectrum, and a large rupture
+    # has thousands of sources.
+    #
+    # The structure is that the spectra are nearly dependent. They are smooth curves of
+    # the same family, and differ only in corner frequency, t* and site gain. So the
+    # matrix of spectra has singular values that fall very quickly, and 6 to 14 singular
+    # vectors span its rows to about 0.2%. The vectors are smooth too, so 300 frequencies are
+    # sufficient to find them, and interpolation gives the rest.
+    #
+    # An SVD minimizes the absolute error, but the spectra cover many decades. Divide each
+    # frequency by its typical level and each source by its size, so that the error is
+    # relative and is the same for weak and strong sources.
     level = np.sqrt((spectra**2).mean(0))
     size = np.sqrt(((spectra / level) ** 2).mean(1, keepdims=True))
     scaled = spectra / level / size
