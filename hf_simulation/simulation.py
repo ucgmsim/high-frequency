@@ -136,10 +136,16 @@ def simulate(
     length = WINDOW_FACTOR * (1.0 / corner + path_duration(slant))
     start = sources.rupture_time_s + rays.time_s - PEAK * length
     n_record = round(duration_s / dt_s)
+    if n_record == 0:
+        raise ValueError(f"duration_s is less than one sample of {dt_s} s")
     if start.min() >= duration_s:
         return np.zeros((3, n_record))
 
-    # Room for windows that lead the origin time, and for the filters to ring.
+    # Multiplying by a spectrum is a circular convolution with its impulse response. That
+    # response goes both ways in time and decays as exp(-2 pi f_i |t|). Without a gap, the
+    # end of the record would ring round into its start, before the first wave, at up to
+    # 8% of the peak. A tenth of the record is enough to bring that below 1%. The windows
+    # that lead the origin time need room as well.
     first = math.floor(start.min() / dt_s)
     last = min(n_record, math.ceil((start + 2.0 * length).max() / dt_s))
     n = _fast_length(math.ceil(max(0, -first) + 1.1 * n_record))
