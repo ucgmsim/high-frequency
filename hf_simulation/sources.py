@@ -96,7 +96,8 @@ class Sources:
         Self
             The sources that remain.
         """
-        return type(self)(*(column[keep] for column in vars(self).values()))
+        kept = {name: column[keep] for name, column in vars(self).items()}
+        return dataclasses.replace(self, **kept)
 
 
 def concatenate(parts: Sequence[Sources]) -> Sources:
