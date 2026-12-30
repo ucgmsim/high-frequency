@@ -75,7 +75,8 @@ Newton's method converges from the left without a bracket.
 
 **Duration.** A source shakes the station for `1 / f_i` plus a path term that grows with
 distance. The path term is a piecewise-linear table. Its slope past the last knot is part of
-the table.
+the table. The noise window is 2.12 times as long as that, so that it can decay (Boore 1983
+makes it about twice as long).
 
 ## 4. Site (`medium.py`)
 
@@ -125,6 +126,11 @@ The three components have independent noise, as in the original.
 
 ## 7. Departures from the papers
 
+The README compares this package with the SCEC Broadband Platform's `hb_high`.
+
+- **The window's length.** G&P (2010, eq. 17) and the Broadband Platform make it the duration
+  itself. The factor of 2.12 comes from New Zealand's build of `hb_high`. It lowers the peaks,
+  because the energy of a window is fixed.
 - **sqrt(N)** in place of N, for the reason in section 2.
 - **The defaults** for the weak zones. The README's table has them beside the published values.
 - **The vertical component** follows the production code, which averages it differently from
